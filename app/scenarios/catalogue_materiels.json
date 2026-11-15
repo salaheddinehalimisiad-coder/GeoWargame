@@ -1,0 +1,508 @@
+{
+ "description": "Catalogue des matériels — caractéristiques PUBLIQUES et sourcées (sources ouvertes, consultées le 2026-11-15). Aucune valeur n'est inventée : un champ absent des sources reste à null et le moteur applique alors sa valeur générique par type. Les valeurs sont des maximums publiés (vitesse maximale, portée maximale), non des performances tactiques garanties.",
+ "materiels": {
+  "T-90SA": {
+   "type": "tank",
+   "utilisateurs": [
+    "ANP"
+   ],
+   "libelle": "Char de bataille T-90SA",
+   "vitesse_route_kmh": 60,
+   "vitesse_tt_kmh": 45,
+   "autonomie_km": 550,
+   "portee_tir_km": 6,
+   "portee_tir_min_km": null,
+   "portee_capteur_km": null,
+   "equipage": 3,
+   "masse_t": 46,
+   "endurance_h": null,
+   "brouillage_km": null,
+   "cibles_brouillage": [],
+   "notes": "Famille T-90 (export S/SA). Portée : missile antichar 9M119 Refleks tiré par le canon (100 m à 6 km).",
+   "sources": [
+    {
+     "champs": [
+      "vitesse_route_kmh",
+      "vitesse_tt_kmh",
+      "autonomie_km",
+      "masse_t",
+      "equipage",
+      "portee_tir_km"
+     ],
+     "ref": "Wikipedia, « T-90 » (infobox et section armement)",
+     "url": "https://en.wikipedia.org/wiki/T-90"
+    },
+    {
+     "champs": [
+      "mobilite"
+     ],
+     "ref": "Wikipedia, « T-90 » (char chenillé)",
+     "url": "https://en.wikipedia.org/wiki/T-90"
+    }
+   ],
+   "mobilite": "chenilles"
+  },
+  "T-90M": {
+   "type": "tank",
+   "utilisateurs": [
+    "FH"
+   ],
+   "libelle": "Char de bataille T-90M",
+   "vitesse_route_kmh": 60,
+   "vitesse_tt_kmh": 45,
+   "autonomie_km": 550,
+   "portee_tir_km": 6,
+   "portee_tir_min_km": null,
+   "portee_capteur_km": null,
+   "equipage": 3,
+   "masse_t": 46,
+   "endurance_h": null,
+   "brouillage_km": null,
+   "cibles_brouillage": [],
+   "notes": "Mêmes données publiques de famille que le T-90 (vitesse 60 km/h données pour T-90A/MS).",
+   "sources": [
+    {
+     "champs": [
+      "vitesse_route_kmh",
+      "vitesse_tt_kmh",
+      "autonomie_km",
+      "masse_t",
+      "equipage",
+      "portee_tir_km"
+     ],
+     "ref": "Wikipedia, « T-90 »",
+     "url": "https://en.wikipedia.org/wiki/T-90"
+    },
+    {
+     "champs": [
+      "mobilite"
+     ],
+     "ref": "Wikipedia, « T-90 » (char chenillé)",
+     "url": "https://en.wikipedia.org/wiki/T-90"
+    }
+   ],
+   "mobilite": "chenilles"
+  },
+  "BMP-2M Berezhok": {
+   "type": "mech_infantry",
+   "utilisateurs": [
+    "ANP"
+   ],
+   "libelle": "Véhicule de combat d'infanterie BMP-2M Berezhok",
+   "vitesse_route_kmh": 65,
+   "vitesse_tt_kmh": 45,
+   "autonomie_km": 600,
+   "portee_tir_km": 4,
+   "portee_tir_min_km": null,
+   "portee_capteur_km": null,
+   "equipage": 3,
+   "masse_t": null,
+   "endurance_h": null,
+   "brouillage_km": null,
+   "cibles_brouillage": [],
+   "notes": "Tourelle B05Ya01 Berezhok (canon 30 mm 2A42, missiles Kornet-M), mise à niveau retenue par l'Algérie. Portée retenue : canon 2A42 contre objectifs terrestres (4 km) ; la portée des missiles Kornet n'est pas reprise faute de source consultée. Plus 7 fantassins transportés.",
+   "sources": [
+    {
+     "champs": [
+      "vitesse_route_kmh",
+      "vitesse_tt_kmh",
+      "autonomie_km",
+      "equipage"
+     ],
+     "ref": "weaponsystems.net, « BMP-2M »",
+     "url": "https://weaponsystems.net/system/1063-BMP-2M"
+    },
+    {
+     "champs": [
+      "portee_tir_km",
+      "utilisateurs"
+     ],
+     "ref": "Wikipedia, « BMP-2 » (armement ; variante Berezhok retenue par l'Algérie)",
+     "url": "https://en.wikipedia.org/wiki/BMP-2"
+    },
+    {
+     "champs": [
+      "mobilite"
+     ],
+     "ref": "weaponsystems.net, « BMP-2M » (longueur de chenille au sol 3,60 m)",
+     "url": "https://weaponsystems.net/system/1063-BMP-2M"
+    }
+   ],
+   "mobilite": "chenilles"
+  },
+  "BTR-80": {
+   "type": "mech_infantry",
+   "utilisateurs": [
+    "ANP"
+   ],
+   "libelle": "Véhicule de transport de troupes BTR-80",
+   "vitesse_route_kmh": 80,
+   "vitesse_tt_kmh": null,
+   "autonomie_km": 600,
+   "portee_tir_km": null,
+   "portee_tir_min_km": null,
+   "portee_capteur_km": null,
+   "equipage": 3,
+   "masse_t": 13.6,
+   "endurance_h": null,
+   "brouillage_km": null,
+   "cibles_brouillage": [],
+   "notes": "8×8 amphibie, mitrailleuse 14,5 mm KPVT (portée non renseignée dans les sources consultées). Plus 7 fantassins transportés. Vitesse : borne basse de la fourchette publiée 80–90 km/h.",
+   "sources": [
+    {
+     "champs": [
+      "vitesse_route_kmh",
+      "autonomie_km",
+      "masse_t",
+      "equipage"
+     ],
+     "ref": "Wikipedia, « BTR-80 »",
+     "url": "https://en.wikipedia.org/wiki/BTR-80"
+    },
+    {
+     "champs": [
+      "mobilite"
+     ],
+     "ref": "Wikipedia, « BTR-80 » (8×8 à roues)",
+     "url": "https://en.wikipedia.org/wiki/BTR-80"
+    }
+   ],
+   "mobilite": "roues"
+  },
+  "BMP-3": {
+   "type": "mech_infantry",
+   "utilisateurs": [
+    "FH"
+   ],
+   "libelle": "Véhicule de combat d'infanterie BMP-3",
+   "vitesse_route_kmh": 72,
+   "vitesse_tt_kmh": 45,
+   "autonomie_km": 600,
+   "portee_tir_km": 5,
+   "portee_tir_min_km": null,
+   "portee_capteur_km": null,
+   "equipage": 3,
+   "masse_t": 18.7,
+   "endurance_h": null,
+   "brouillage_km": null,
+   "cibles_brouillage": [],
+   "notes": "Missile 9K116-3 Basnya tiré par le canon de 100 mm : 5 000–6 000 m (borne basse retenue).",
+   "sources": [
+    {
+     "champs": [
+      "vitesse_route_kmh",
+      "vitesse_tt_kmh",
+      "autonomie_km",
+      "masse_t",
+      "equipage",
+      "portee_tir_km"
+     ],
+     "ref": "Wikipedia, « BMP-3 »",
+     "url": "https://en.wikipedia.org/wiki/BMP-3"
+    }
+   ],
+   "mobilite": null
+  },
+  "PLZ-45": {
+   "type": "artillery",
+   "utilisateurs": [
+    "ANP"
+   ],
+   "libelle": "Obusier automoteur PLZ-45 (155 mm)",
+   "vitesse_route_kmh": 56,
+   "vitesse_tt_kmh": null,
+   "autonomie_km": 450,
+   "portee_tir_km": 40,
+   "portee_tir_min_km": null,
+   "portee_capteur_km": null,
+   "equipage": null,
+   "masse_t": null,
+   "endurance_h": null,
+   "brouillage_km": null,
+   "cibles_brouillage": [],
+   "notes": "Portée publiée « environ 40 km ».",
+   "sources": [
+    {
+     "champs": [
+      "vitesse_route_kmh",
+      "autonomie_km"
+     ],
+     "ref": "Army Recognition, « PLZ-45 Type 88 155mm howitzer »",
+     "url": "https://www.armyrecognition.com/military-products/army/artillery-vehicles-and-weapons/self-propelled-howitzers/plz-45-type-88-155mm-howitzer"
+    },
+    {
+     "champs": [
+      "portee_tir_km"
+     ],
+     "ref": "Deagel, « PLZ-45 »",
+     "url": "https://www.deagel.com/Armies/PLZ-45/a000662"
+    }
+   ],
+   "mobilite": null
+  },
+  "BM-30 Smerch": {
+   "type": "artillery",
+   "utilisateurs": [
+    "ANP"
+   ],
+   "libelle": "Lance-roquettes multiple BM-30 Smerch (300 mm)",
+   "vitesse_route_kmh": 60,
+   "vitesse_tt_kmh": null,
+   "autonomie_km": 850,
+   "portee_tir_km": 70,
+   "portee_tir_min_km": 20,
+   "portee_capteur_km": null,
+   "equipage": 3,
+   "masse_t": 43.7,
+   "endurance_h": null,
+   "brouillage_km": null,
+   "cibles_brouillage": [],
+   "notes": "Roquettes standard 9M55 : 20 à 70 km (les roquettes allongées 9M542/9M544 à 120–200 km ne sont pas retenues).",
+   "sources": [
+    {
+     "champs": [
+      "vitesse_route_kmh",
+      "autonomie_km",
+      "masse_t",
+      "equipage"
+     ],
+     "ref": "Wikipedia, « BM-30 Smerch »",
+     "url": "https://en.wikipedia.org/wiki/BM-30_Smerch"
+    },
+    {
+     "champs": [
+      "portee_tir_km",
+      "portee_tir_min_km"
+     ],
+     "ref": "Army Recognition, « BM-30 Smerch 9K58 MLRS »",
+     "url": "https://www.armyrecognition.com/military-products/army/artillery-vehicles-and-weapons/multiple-launch-rocket-systems/bm30-smerch-russia-uk"
+    },
+    {
+     "champs": [
+      "mobilite"
+     ],
+     "ref": "Wikipedia, « BM-30 Smerch » (suspension 8×8 à roues)",
+     "url": "https://en.wikipedia.org/wiki/BM-30_Smerch"
+    }
+   ],
+   "mobilite": "roues"
+  },
+  "2S19 Msta-S": {
+   "type": "artillery",
+   "utilisateurs": [
+    "FH"
+   ],
+   "libelle": "Obusier automoteur 2S19 Msta-S (152 mm)",
+   "vitesse_route_kmh": 60,
+   "vitesse_tt_kmh": 25,
+   "autonomie_km": 500,
+   "portee_tir_km": 24.7,
+   "portee_tir_min_km": null,
+   "portee_capteur_km": null,
+   "equipage": 5,
+   "masse_t": 42,
+   "endurance_h": null,
+   "brouillage_km": null,
+   "cibles_brouillage": [],
+   "notes": "Obus standard : 24,7 km (base bleed 29 km, assisté 36 km non retenus).",
+   "sources": [
+    {
+     "champs": [
+      "vitesse_route_kmh",
+      "autonomie_km",
+      "masse_t",
+      "equipage",
+      "portee_tir_km"
+     ],
+     "ref": "Wikipedia, « 2S19 Msta-S »",
+     "url": "https://en.wikipedia.org/wiki/2S19_Msta-S"
+    },
+    {
+     "champs": [
+      "vitesse_tt_kmh"
+     ],
+     "ref": "GlobalSecurity, « 2S19 MSTA-S specs »",
+     "url": "https://www.globalsecurity.org/military/world/russia/2s19-specs.htm"
+    }
+   ],
+   "mobilite": null
+  },
+  "Pantsir-S1": {
+   "type": "defense",
+   "utilisateurs": [
+    "ANP"
+   ],
+   "libelle": "Système de défense aérienne Pantsir-S1",
+   "vitesse_route_kmh": null,
+   "vitesse_tt_kmh": null,
+   "autonomie_km": null,
+   "portee_tir_km": 4,
+   "portee_tir_min_km": null,
+   "portee_capteur_km": 32,
+   "equipage": null,
+   "masse_t": null,
+   "endurance_h": null,
+   "brouillage_km": null,
+   "cibles_brouillage": [],
+   "notes": "Radar de veille : 32–36 km (borne basse retenue). Contre objectifs terrestres : canons 30 mm 2A38M, capacité secondaire dont la portée n'est pas publiée — la portée publiée des canons contre aéronefs (4 km) est reprise comme ordre de grandeur. Missiles 57E6 : 20 km contre aéronefs (la lutte antiaérienne n'est pas modélisée par le moteur).",
+   "sources": [
+    {
+     "champs": [
+      "portee_capteur_km",
+      "portee_tir_km"
+     ],
+     "ref": "CSIS Missile Threat, « Pantsir S-1 » (Algérie parmi les détenteurs)",
+     "url": "https://missilethreat.csis.org/defsys/pantsir-s-1/"
+    }
+   ],
+   "mobilite": null
+  },
+  "Tor-M2": {
+   "type": "defense",
+   "utilisateurs": [
+    "FH"
+   ],
+   "libelle": "Système de défense aérienne Tor-M2",
+   "vitesse_route_kmh": 65,
+   "vitesse_tt_kmh": null,
+   "autonomie_km": null,
+   "portee_tir_km": 0,
+   "portee_tir_min_km": null,
+   "portee_capteur_km": 32,
+   "equipage": 3,
+   "masse_t": null,
+   "endurance_h": null,
+   "brouillage_km": null,
+   "cibles_brouillage": [],
+   "notes": "Missiles sol-air uniquement (16 km contre aéronefs) : aucune capacité de tir sol-sol (portée terrestre = 0).",
+   "sources": [
+    {
+     "champs": [
+      "vitesse_route_kmh",
+      "portee_capteur_km",
+      "equipage",
+      "portee_tir_km"
+     ],
+     "ref": "CSIS Missile Threat, « Tor (SA-15 Gauntlet) »",
+     "url": "https://missilethreat.csis.org/defsys/tor/"
+    },
+    {
+     "champs": [
+      "mobilite"
+     ],
+     "ref": "CSIS Missile Threat, « Tor » (châssis chenillé)",
+     "url": "https://missilethreat.csis.org/defsys/tor/"
+    }
+   ],
+   "mobilite": "chenilles"
+  },
+  "CH-4B": {
+   "type": "air",
+   "utilisateurs": [
+    "ANP"
+   ],
+   "libelle": "Drone MALE CH-4B (reconnaissance et frappe)",
+   "vitesse_route_kmh": null,
+   "vitesse_tt_kmh": null,
+   "autonomie_km": null,
+   "portee_tir_km": 8,
+   "portee_tir_min_km": null,
+   "portee_capteur_km": null,
+   "equipage": null,
+   "masse_t": null,
+   "endurance_h": 40,
+   "brouillage_km": null,
+   "cibles_brouillage": [],
+   "notes": "Endurance 40 h ; missile AR-2 portée maximale 8 km. Vitesse de croisière non retenue (sources contradictoires : 180 kt / 180 km/h).",
+   "sources": [
+    {
+     "champs": [
+      "endurance_h",
+      "portee_tir_km"
+     ],
+     "ref": "Wikipedia, « CASC Rainbow » (section CH-4)",
+     "url": "https://en.wikipedia.org/wiki/CASC_Rainbow"
+    }
+   ],
+   "mobilite": null
+  },
+  "Orlan-10": {
+   "type": "air",
+   "utilisateurs": [
+    "FH"
+   ],
+   "libelle": "Drone de reconnaissance Orlan-10",
+   "vitesse_route_kmh": null,
+   "vitesse_tt_kmh": null,
+   "autonomie_km": null,
+   "portee_tir_km": 0,
+   "portee_tir_min_km": null,
+   "portee_capteur_km": null,
+   "equipage": null,
+   "masse_t": null,
+   "endurance_h": 16,
+   "brouillage_km": null,
+   "cibles_brouillage": [],
+   "notes": "Drone de reconnaissance non armé (portée de tir = 0). Endurance 16 h.",
+   "sources": [
+    {
+     "champs": [
+      "endurance_h",
+      "portee_tir_km"
+     ],
+     "ref": "Wikipedia, « STC Orlan-10 »",
+     "url": "https://en.wikipedia.org/wiki/STC_Orlan-10"
+    }
+   ],
+   "mobilite": null
+  },
+  "Krasukha-4": {
+   "type": "ew",
+   "utilisateurs": [
+    "ANP"
+   ],
+   "libelle": "Station de guerre électronique Krasukha-4",
+   "vitesse_route_kmh": 95,
+   "vitesse_tt_kmh": null,
+   "autonomie_km": 1000,
+   "portee_tir_km": null,
+   "portee_tir_min_km": null,
+   "portee_capteur_km": null,
+   "equipage": null,
+   "masse_t": null,
+   "endurance_h": null,
+   "brouillage_km": 150,
+   "cibles_brouillage": [
+    "radar",
+    "uav"
+   ],
+   "notes": "Brouilleur de radars (bandes X et Ku) : 150–300 km (borne basse retenue). Agit sur les radars et capteurs aéroportés, pas sur l'observation optique terrestre.",
+   "sources": [
+    {
+     "champs": [
+      "vitesse_route_kmh",
+      "autonomie_km",
+      "brouillage_km"
+     ],
+     "ref": "Army Recognition, « 1RL257 or Krasukha-4 Jamming Station »",
+     "url": "https://www.armyrecognition.com/military-products/army/electronic-warfare/1rl257-or-krasukha-4-jamming-station"
+    },
+    {
+     "champs": [
+      "cibles_brouillage"
+     ],
+     "ref": "Wikipedia, « Krasukha »",
+     "url": "https://en.wikipedia.org/wiki/Krasukha"
+    },
+    {
+     "champs": [
+      "mobilite"
+     ],
+     "ref": "Wikipedia, « Krasukha » (châssis BAZ-6910 à quatre essieux)",
+     "url": "https://en.wikipedia.org/wiki/Krasukha"
+    }
+   ],
+   "mobilite": "roues"
+  }
+ }
+}

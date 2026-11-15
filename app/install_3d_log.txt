@@ -1,0 +1,28 @@
+Collecting PySide6-Addons<6.12,>=6.7
+  Using cached pyside6_addons-6.11.3-cp310-abi3-win_amd64.whl.metadata (4.2 kB)
+Collecting shiboken6==6.11.3 (from PySide6-Addons<6.12,>=6.7)
+  Using cached shiboken6-6.11.3-cp310-abi3-win_amd64.whl.metadata (2.5 kB)
+Collecting PySide6_Essentials==6.11.3 (from PySide6-Addons<6.12,>=6.7)
+  Using cached pyside6_essentials-6.11.3-cp310-abi3-win_amd64.whl.metadata (3.8 kB)
+Downloading pyside6_addons-6.11.3-cp310-abi3-win_amd64.whl (168.4 MB)
+   ---------------------------------------- 168.4/168.4 MB 1.7 MB/s  0:03:12
+Using cached pyside6_essentials-6.11.3-cp310-abi3-win_amd64.whl (77.1 MB)
+Using cached shiboken6-6.11.3-cp310-abi3-win_amd64.whl (1.2 MB)
+Installing collected packages: shiboken6, PySide6_Essentials, PySide6-Addons
+  Attempting uninstall: shiboken6
+    Found existing installation: shiboken6 6.11.3
+    Uninstalling shiboken6-6.11.3:
+      Successfully uninstalled shiboken6-6.11.3
+  Attempting uninstall: PySide6_Essentials
+    Found existing installation: PySide6_Essentials 6.11.3
+    Uninstalling PySide6_Essentials-6.11.3:
+      Successfully uninstalled PySide6_Essentials-6.11.3
+
+Successfully installed PySide6-Addons-6.11.3 PySide6_Essentials-6.11.3 shiboken6-6.11.3
+
+[notice] A new release of pip is available: 26.0.1 -> 26.3
+[notice] To update, run: python.exe -m pip install --upgrade pip
+ 
+--- test import QtQuick3D --- 
+RESULTAT: QtQuick3D OK
+===== INSTALL_TERMINE ===== 

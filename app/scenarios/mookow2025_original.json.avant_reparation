@@ -1,0 +1,864 @@
+{
+  "name": "Bataille de Mookow �?? 18 novembre 2025",
+  "turnLimit": 15,
+  "blueObjective": {
+    "description": "Tenir la cote 213 (hex 1742) pendant 8 tours cons�?cutifs",
+    "objectiveHexId": 1742,
+    "requiredConsecutiveTurns": 8
+  },
+  "sides": [
+    {
+      "name": "France",
+      "side": "Blue"
+    },
+    {
+      "name": "Russie",
+      "side": "Red"
+    }
+  ],
+  "units": [
+    {
+      "name": "Leclerc 1",
+      "side": "Blue",
+      "typeKey": "tank",
+      "hexId": 1710,
+      "q": -3,
+      "r": 22,
+      "country": "FRA",
+      "stats": {
+        "Sant\u0000e9": 100,
+        "Morale": 100,
+        "Munitions": 100,
+        "Carburant": 100
+      },
+      "subsystems": {
+        "treads": 100,
+        "weapon": 100,
+        "engine": 100,
+        "optics": 100,
+        "crew": 100
+      }
+    },
+    {
+      "name": "Leclerc 2",
+      "side": "Blue",
+      "typeKey": "tank",
+      "hexId": 1712,
+      "q": -2,
+      "r": 22,
+      "country": "FRA",
+      "stats": {
+        "Sant\u0000e9": 100,
+        "Morale": 100,
+        "Munitions": 100,
+        "Carburant": 100
+      },
+      "subsystems": {
+        "treads": 100,
+        "weapon": 100,
+        "engine": 100,
+        "optics": 100,
+        "crew": 100
+      }
+    },
+    {
+      "name": "Leclerc 3",
+      "side": "Blue",
+      "typeKey": "tank",
+      "hexId": 1714,
+      "q": -1,
+      "r": 22,
+      "country": "FRA",
+      "stats": {
+        "Sant\u0000e9": 100,
+        "Morale": 100,
+        "Munitions": 100,
+        "Carburant": 100
+      },
+      "subsystems": {
+        "treads": 100,
+        "weapon": 100,
+        "engine": 100,
+        "optics": 100,
+        "crew": 100
+      }
+    },
+    {
+      "name": "Leclerc 4",
+      "side": "Blue",
+      "typeKey": "tank",
+      "hexId": 1716,
+      "q": 0,
+      "r": 22,
+      "country": "FRA",
+      "stats": {
+        "Sant\u0000e9": 100,
+        "Morale": 100,
+        "Munitions": 100,
+        "Carburant": 100
+      },
+      "subsystems": {
+        "treads": 100,
+        "weapon": 100,
+        "engine": 100,
+        "optics": 100,
+        "crew": 100
+      }
+    },
+    {
+      "name": "Caesar 1",
+      "side": "Blue",
+      "typeKey": "artillery",
+      "hexId": 1680,
+      "q": -6,
+      "r": 24,
+      "country": "FRA",
+      "stats": {
+        "Sant\u0000e9": 100,
+        "Morale": 95,
+        "Munitions": 120,
+        "Carburant": 80
+      },
+      "subsystems": {
+        "treads": 100,
+        "weapon": 100,
+        "engine": 100,
+        "optics": 100,
+        "crew": 100
+      }
+    },
+    {
+      "name": "Caesar 2",
+      "side": "Blue",
+      "typeKey": "artillery",
+      "hexId": 1682,
+      "q": -5,
+      "r": 24,
+      "country": "FRA",
+      "stats": {
+        "Sant\u0000e9": 100,
+        "Morale": 95,
+        "Munitions": 120,
+        "Carburant": 80
+      },
+      "subsystems": {
+        "treads": 100,
+        "weapon": 100,
+        "engine": 100,
+        "optics": 100,
+        "crew": 100
+      }
+    },
+    {
+      "name": "Caesar 3",
+      "side": "Blue",
+      "typeKey": "artillery",
+      "hexId": 1684,
+      "q": -4,
+      "r": 24,
+      "country": "FRA",
+      "stats": {
+        "Sant\u0000e9": 100,
+        "Morale": 95,
+        "Munitions": 120,
+        "Carburant": 80
+      },
+      "subsystems": {
+        "treads": 100,
+        "weapon": 100,
+        "engine": 100,
+        "optics": 100,
+        "crew": 100
+      }
+    },
+    {
+      "name": "VAB 1",
+      "side": "Blue",
+      "typeKey": "infantry",
+      "hexId": 1705,
+      "q": -4,
+      "r": 23,
+      "country": "FRA",
+      "stats": {
+        "Sant\u0000e9": 100,
+        "Morale": 90,
+        "Munitions": 90,
+        "Carburant": 100
+      },
+      "subsystems": {
+        "treads": 100,
+        "weapon": 90,
+        "engine": 100,
+        "optics": 90,
+        "crew": 100
+      }
+    },
+    {
+      "name": "VAB 2",
+      "side": "Blue",
+      "typeKey": "infantry",
+      "hexId": 1707,
+      "q": -3,
+      "r": 23,
+      "country": "FRA",
+      "stats": {
+        "Sant\u0000e9": 100,
+        "Morale": 90,
+        "Munitions": 90,
+        "Carburant": 100
+      },
+      "subsystems": {
+        "treads": 100,
+        "weapon": 90,
+        "engine": 100,
+        "optics": 90,
+        "crew": 100
+      }
+    },
+    {
+      "name": "VAB 3",
+      "side": "Blue",
+      "typeKey": "infantry",
+      "hexId": 1709,
+      "q": -2,
+      "r": 23,
+      "country": "FRA",
+      "stats": {
+        "Sant\u0000e9": 100,
+        "Morale": 90,
+        "Munitions": 90,
+        "Carburant": 100
+      },
+      "subsystems": {
+        "treads": 100,
+        "weapon": 90,
+        "engine": 100,
+        "optics": 90,
+        "crew": 100
+      }
+    },
+    {
+      "name": "VAB 4",
+      "side": "Blue",
+      "typeKey": "infantry",
+      "hexId": 1711,
+      "q": -1,
+      "r": 23,
+      "country": "FRA",
+      "stats": {
+        "Sant\u0000e9": 100,
+        "Morale": 90,
+        "Munitions": 90,
+        "Carburant": 100
+      },
+      "subsystems": {
+        "treads": 100,
+        "weapon": 90,
+        "engine": 100,
+        "optics": 90,
+        "crew": 100
+      }
+    },
+    {
+      "name": "VAB 5",
+      "side": "Blue",
+      "typeKey": "infantry",
+      "hexId": 1713,
+      "q": 0,
+      "r": 23,
+      "country": "FRA",
+      "stats": {
+        "Sant\u0000e9": 100,
+        "Morale": 90,
+        "Munitions": 90,
+        "Carburant": 100
+      },
+      "subsystems": {
+        "treads": 100,
+        "weapon": 90,
+        "engine": 100,
+        "optics": 90,
+        "crew": 100
+      }
+    },
+    {
+      "name": "VAB 6",
+      "side": "Blue",
+      "typeKey": "infantry",
+      "hexId": 1715,
+      "q": 1,
+      "r": 23,
+      "country": "FRA",
+      "stats": {
+        "Sant\u0000e9": 100,
+        "Morale": 90,
+        "Munitions": 90,
+        "Carburant": 100
+      },
+      "subsystems": {
+        "treads": 100,
+        "weapon": 90,
+        "engine": 100,
+        "optics": 90,
+        "crew": 100
+      }
+    },
+    {
+      "name": "TB2-Alpha",
+      "side": "Blue",
+      "typeKey": "air",
+      "hexId": 1660,
+      "q": -8,
+      "r": 26,
+      "country": "FRA",
+      "stats": {
+        "Sant\u0000e9": 80,
+        "Morale": 95,
+        "Munitions": 70,
+        "Carburant": 100
+      },
+      "role": "recon",
+      "subsystems": {
+        "treads": 0,
+        "weapon": 80,
+        "engine": 90,
+        "optics": 100,
+        "crew": 80
+      }
+    },
+    {
+      "name": "TB2-Bravo",
+      "side": "Blue",
+      "typeKey": "air",
+      "hexId": 1662,
+      "q": -7,
+      "r": 26,
+      "country": "FRA",
+      "stats": {
+        "Sant\u0000e9": 80,
+        "Morale": 95,
+        "Munitions": 70,
+        "Carburant": 100
+      },
+      "role": "recon",
+      "subsystems": {
+        "treads": 0,
+        "weapon": 80,
+        "engine": 90,
+        "optics": 100,
+        "crew": 80
+      }
+    },
+    {
+      "name": "Crotale NG",
+      "side": "Blue",
+      "typeKey": "defense",
+      "hexId": 1690,
+      "q": -5,
+      "r": 25,
+      "country": "FRA",
+      "stats": {
+        "Sant\u0000e9": 100,
+        "Morale": 95,
+        "Munitions": 80,
+        "Carburant": 80
+      },
+      "role": "air_defense",
+      "subsystems": {
+        "treads": 100,
+        "weapon": 100,
+        "engine": 100,
+        "optics": 100,
+        "crew": 100
+      }
+    },
+    {
+      "name": "T-90M 1",
+      "side": "Red",
+      "typeKey": "tank",
+      "hexId": 1770,
+      "q": 5,
+      "r": 16,
+      "country": "RUS",
+      "stats": {
+        "Sant\u0000e9": 110,
+        "Morale": 95,
+        "Munitions": 100,
+        "Carburant": 100
+      },
+      "subsystems": {
+        "treads": 100,
+        "weapon": 100,
+        "engine": 100,
+        "optics": 90,
+        "crew": 100
+      }
+    },
+    {
+      "name": "T-90M 2",
+      "side": "Red",
+      "typeKey": "tank",
+      "hexId": 1772,
+      "q": 6,
+      "r": 16,
+      "country": "RUS",
+      "stats": {
+        "Sant\u0000e9": 110,
+        "Morale": 95,
+        "Munitions": 100,
+        "Carburant": 100
+      },
+      "subsystems": {
+        "treads": 100,
+        "weapon": 100,
+        "engine": 100,
+        "optics": 90,
+        "crew": 100
+      }
+    },
+    {
+      "name": "T-90M 3",
+      "side": "Red",
+      "typeKey": "tank",
+      "hexId": 1774,
+      "q": 7,
+      "r": 16,
+      "country": "RUS",
+      "stats": {
+        "Sant\u0000e9": 110,
+        "Morale": 95,
+        "Munitions": 100,
+        "Carburant": 100
+      },
+      "subsystems": {
+        "treads": 100,
+        "weapon": 100,
+        "engine": 100,
+        "optics": 90,
+        "crew": 100
+      }
+    },
+    {
+      "name": "T-90M 4",
+      "side": "Red",
+      "typeKey": "tank",
+      "hexId": 1776,
+      "q": 8,
+      "r": 16,
+      "country": "RUS",
+      "stats": {
+        "Sant\u0000e9": 110,
+        "Morale": 95,
+        "Munitions": 100,
+        "Carburant": 100
+      },
+      "subsystems": {
+        "treads": 100,
+        "weapon": 100,
+        "engine": 100,
+        "optics": 90,
+        "crew": 100
+      }
+    },
+    {
+      "name": "T-90M 5",
+      "side": "Red",
+      "typeKey": "tank",
+      "hexId": 1778,
+      "q": 9,
+      "r": 16,
+      "country": "RUS",
+      "stats": {
+        "Sant\u0000e9": 110,
+        "Morale": 95,
+        "Munitions": 100,
+        "Carburant": 100
+      },
+      "subsystems": {
+        "treads": 100,
+        "weapon": 100,
+        "engine": 100,
+        "optics": 90,
+        "crew": 100
+      }
+    },
+    {
+      "name": "T-90M 6",
+      "side": "Red",
+      "typeKey": "tank",
+      "hexId": 1780,
+      "q": 10,
+      "r": 16,
+      "country": "RUS",
+      "stats": {
+        "Sant\u0000e9": 110,
+        "Morale": 95,
+        "Munitions": 100,
+        "Carburant": 100
+      },
+      "subsystems": {
+        "treads": 100,
+        "weapon": 100,
+        "engine": 100,
+        "optics": 90,
+        "crew": 100
+      }
+    },
+    {
+      "name": "T-90M 7",
+      "side": "Red",
+      "typeKey": "tank",
+      "hexId": 1782,
+      "q": 11,
+      "r": 16,
+      "country": "RUS",
+      "stats": {
+        "Sant\u0000e9": 110,
+        "Morale": 95,
+        "Munitions": 100,
+        "Carburant": 100
+      },
+      "subsystems": {
+        "treads": 100,
+        "weapon": 100,
+        "engine": 100,
+        "optics": 90,
+        "crew": 100
+      }
+    },
+    {
+      "name": "T-90M 8",
+      "side": "Red",
+      "typeKey": "tank",
+      "hexId": 1784,
+      "q": 12,
+      "r": 16,
+      "country": "RUS",
+      "stats": {
+        "Sant\u0000e9": 110,
+        "Morale": 95,
+        "Munitions": 100,
+        "Carburant": 100
+      },
+      "subsystems": {
+        "treads": 100,
+        "weapon": 100,
+        "engine": 100,
+        "optics": 90,
+        "crew": 100
+      }
+    },
+    {
+      "name": "2S19 1",
+      "side": "Red",
+      "typeKey": "artillery",
+      "hexId": 1810,
+      "q": 10,
+      "r": 14,
+      "country": "RUS",
+      "stats": {
+        "Sant\u0000e9": 100,
+        "Morale": 90,
+        "Munitions": 130,
+        "Carburant": 80
+      },
+      "subsystems": {
+        "treads": 100,
+        "weapon": 100,
+        "engine": 100,
+        "optics": 90,
+        "crew": 100
+      }
+    },
+    {
+      "name": "2S19 2",
+      "side": "Red",
+      "typeKey": "artillery",
+      "hexId": 1812,
+      "q": 11,
+      "r": 14,
+      "country": "RUS",
+      "stats": {
+        "Sant\u0000e9": 100,
+        "Morale": 90,
+        "Munitions": 130,
+        "Carburant": 80
+      },
+      "subsystems": {
+        "treads": 100,
+        "weapon": 100,
+        "engine": 100,
+        "optics": 90,
+        "crew": 100
+      }
+    },
+    {
+      "name": "2S19 3",
+      "side": "Red",
+      "typeKey": "artillery",
+      "hexId": 1814,
+      "q": 12,
+      "r": 14,
+      "country": "RUS",
+      "stats": {
+        "Sant\u0000e9": 100,
+        "Morale": 90,
+        "Munitions": 130,
+        "Carburant": 80
+      },
+      "subsystems": {
+        "treads": 100,
+        "weapon": 100,
+        "engine": 100,
+        "optics": 90,
+        "crew": 100
+      }
+    },
+    {
+      "name": "2S19 4",
+      "side": "Red",
+      "typeKey": "artillery",
+      "hexId": 1816,
+      "q": 13,
+      "r": 14,
+      "country": "RUS",
+      "stats": {
+        "Sant\u0000e9": 100,
+        "Morale": 90,
+        "Munitions": 130,
+        "Carburant": 80
+      },
+      "subsystems": {
+        "treads": 100,
+        "weapon": 100,
+        "engine": 100,
+        "optics": 90,
+        "crew": 100
+      }
+    },
+    {
+      "name": "BMP-3 1",
+      "side": "Red",
+      "typeKey": "infantry",
+      "hexId": 1765,
+      "q": 6,
+      "r": 17,
+      "country": "RUS",
+      "stats": {
+        "Sant\u0000e9": 100,
+        "Morale": 90,
+        "Munitions": 90,
+        "Carburant": 100
+      },
+      "subsystems": {
+        "treads": 100,
+        "weapon": 90,
+        "engine": 100,
+        "optics": 80,
+        "crew": 100
+      }
+    },
+    {
+      "name": "BMP-3 2",
+      "side": "Red",
+      "typeKey": "infantry",
+      "hexId": 1767,
+      "q": 7,
+      "r": 17,
+      "country": "RUS",
+      "stats": {
+        "Sant\u0000e9": 100,
+        "Morale": 90,
+        "Munitions": 90,
+        "Carburant": 100
+      },
+      "subsystems": {
+        "treads": 100,
+        "weapon": 90,
+        "engine": 100,
+        "optics": 80,
+        "crew": 100
+      }
+    },
+    {
+      "name": "BMP-3 3",
+      "side": "Red",
+      "typeKey": "infantry",
+      "hexId": 1769,
+      "q": 8,
+      "r": 17,
+      "country": "RUS",
+      "stats": {
+        "Sant\u0000e9": 100,
+        "Morale": 90,
+        "Munitions": 90,
+        "Carburant": 100
+      },
+      "subsystems": {
+        "treads": 100,
+        "weapon": 90,
+        "engine": 100,
+        "optics": 80,
+        "crew": 100
+      }
+    },
+    {
+      "name": "BMP-3 4",
+      "side": "Red",
+      "typeKey": "infantry",
+      "hexId": 1771,
+      "q": 9,
+      "r": 17,
+      "country": "RUS",
+      "stats": {
+        "Sant\u0000e9": 100,
+        "Morale": 90,
+        "Munitions": 90,
+        "Carburant": 100
+      },
+      "subsystems": {
+        "treads": 100,
+        "weapon": 90,
+        "engine": 100,
+        "optics": 80,
+        "crew": 100
+      }
+    },
+    {
+      "name": "BMP-3 5",
+      "side": "Red",
+      "typeKey": "infantry",
+      "hexId": 1773,
+      "q": 10,
+      "r": 17,
+      "country": "RUS",
+      "stats": {
+        "Sant\u0000e9": 100,
+        "Morale": 90,
+        "Munitions": 90,
+        "Carburant": 100
+      },
+      "subsystems": {
+        "treads": 100,
+        "weapon": 90,
+        "engine": 100,
+        "optics": 80,
+        "crew": 100
+      }
+    },
+    {
+      "name": "BMP-3 6",
+      "side": "Red",
+      "typeKey": "infantry",
+      "hexId": 1775,
+      "q": 11,
+      "r": 17,
+      "country": "RUS",
+      "stats": {
+        "Sant\u0000e9": 100,
+        "Morale": 90,
+        "Munitions": 90,
+        "Carburant": 100
+      },
+      "subsystems": {
+        "treads": 100,
+        "weapon": 90,
+        "engine": 100,
+        "optics": 80,
+        "crew": 100
+      }
+    },
+    {
+      "name": "Lancet-1",
+      "side": "Red",
+      "typeKey": "air",
+      "hexId": 1820,
+      "q": 12,
+      "r": 13,
+      "country": "RUS",
+      "role": "strike",
+      "stats": {
+        "Sant\u0000e9": 60,
+        "Morale": 95,
+        "Munitions": 80,
+        "Carburant": 100
+      },
+      "subsystems": {
+        "treads": 0,
+        "weapon": 90,
+        "engine": 90,
+        "optics": 100,
+        "crew": 0
+      }
+    },
+    {
+      "name": "Lancet-2",
+      "side": "Red",
+      "typeKey": "air",
+      "hexId": 1822,
+      "q": 13,
+      "r": 13,
+      "country": "RUS",
+      "role": "strike",
+      "stats": {
+        "Sant\u0000e9": 60,
+        "Morale": 95,
+        "Munitions": 80,
+        "Carburant": 100
+      },
+      "subsystems": {
+        "treads": 0,
+        "weapon": 90,
+        "engine": 90,
+        "optics": 100,
+        "crew": 0
+      }
+    },
+    {
+      "name": "Orlan-10",
+      "side": "Red",
+      "typeKey": "air",
+      "hexId": 1824,
+      "q": 14,
+      "r": 13,
+      "country": "RUS",
+      "role": "recon",
+      "stats": {
+        "Sant\u0000e9": 60,
+        "Morale": 95,
+        "Munitions": 40,
+        "Carburant": 100
+      },
+      "subsystems": {
+        "treads": 0,
+        "weapon": 60,
+        "engine": 90,
+        "optics": 100,
+        "crew": 0
+      }
+    },
+    {
+      "name": "Tor-M2",
+      "side": "Red",
+      "typeKey": "defense",
+      "hexId": 1800,
+      "q": 11,
+      "r": 15,
+      "country": "RUS",
+      "role": "air_defense",
+      "stats": {
+        "Sant\u0000e9": 110,
+        "Morale": 95,
+        "Munitions": 90,
+        "Carburant": 80
+      },
+      "subsystems": {
+        "treads": 100,
+        "weapon": 100,
+        "engine": 100,
+        "optics": 100,
+        "crew": 100
+      }
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+# Byte-compiled / cache files
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyd
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Environments
+venv/
+.venv/
+env/
+.env/
+
+# Large binaries & media (> 100 MB not allowed on GitHub)
+Videos/
+montage/
+*.mp4
+*.avi
+*.mkv
+*.zip
+*.tar.gz
+*.7z
+
+# Large raw GIS datasets & DEMs (> 100 MB)
+data/
+data/algeria-260912-free.shp/
+data/morocco-260912-free.shp/
+data/processed/
+*.tif
+*.tiff
+*.gpkg
+*.pickle
+*.shp
+*.shx
+*.dbf
+*.cpg
+*.prj
+*.tif.aux.xml
+
+# Runtime outputs & logs
+app/output/
+output/
+*.log
+*.tmp
+
+# IDE & OS caches
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

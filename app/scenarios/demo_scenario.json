@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "turn": 0,
+  "fog": false,
+  "side": "red",
+
+  "red": [],
+  "blue": [],
+
+  "dataset": "",
+  "dem": "",
+
+  "options": {
+    "risk_alpha": 2.0,
+    "radar_fov": 90.0,
+    "radar_step": 45.0,
+    "uav_range": 2000.0,
+    "uav_energy_init": 8
+  },
+
+  "sensors": {
+    "radar_angle_red": 0.0,
+    "radar_angle_blue": 0.0,
+    "uav_energy_red": 8,
+    "uav_energy_blue": 8
+  },
+
+  "track_red": {},
+  "track_blue": {},
+
+  "objectives": [
+    { "hexId": 100, "value": 10 },
+    { "hexId": 200, "value": 20 }
+  ]
+}

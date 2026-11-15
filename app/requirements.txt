@@ -1,0 +1,9 @@
+PySide6-Essentials>=6.7,<6.12   # 6.12 plante avec Python 3.10 (bug de compteur de références)
+PySide6-Addons>=6.7,<6.12       # QtMultimedia (QSoundEffect) pour les feedbacks audio
+geopandas>=1.0
+pyogrio>=0.9
+rasterio>=1.4
+shapely>=2.0
+pyproj>=3.6
+numpy>=1.26
+pytest>=8

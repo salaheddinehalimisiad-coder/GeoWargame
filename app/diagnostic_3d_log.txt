@@ -1,0 +1,29 @@
+===== Diagnostic PySide6 / QtQuick3D ===== 
+ 
+--- python --version --- 
+Python 3.10.11
+ 
+--- pip show PySide6 --- 
+WARNING: Package(s) not found: PySide6
+ 
+--- pip show PySide6-Essentials --- 
+Name: PySide6_Essentials
+Version: 6.11.3
+Summary: Python bindings for the Qt cross-platform application and UI framework (Essentials)
+Home-page: https://pyside.org
+Author: 
+Author-email: Qt for Python Team <pyside@qt-project.org>
+License: LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
+Location: c:\users\salah\appdata\local\programs\python\python310\lib\site-packages
+Requires: shiboken6
+Required-by: 
+ 
+--- pip show PySide6-Addons --- 
+WARNING: Package(s) not found: PySide6-Addons
+ 
+--- test import QtQuick3D (avant) --- 
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+ModuleNotFoundError: No module named 'PySide6.QtQuick3D'
+ 
+^C
