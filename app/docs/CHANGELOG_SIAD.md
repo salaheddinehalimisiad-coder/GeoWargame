@@ -87,6 +87,16 @@
 - IHM : section « Ordre de bataille » (arbre, potentiel agrégé, sources et hypothèses en info-bulle, clic = sélection
   du bataillon) ; en vue de camp, seul l'ORBAT ami est affiché.
 
+## Géographie réelle : frontière, LAD et déploiement
+
+- Constat : dans le scénario hérité de Mookow, les 17 unités ANP étaient en territoire marocain et 7 unités FH en
+  Algérie (vérifié avec la frontière OSM). Corrigé.
+- **`scripts/construire_bouclier_frontiere.py`** (reproductible) : territoire national cellule par cellule
+  (OSM Geofabrik, polygone national), **LAD = frontière réelle** (32 cellules), objectif **Maghnia** (couche OSM
+  places), ANP redéployée en territoire algérien et FH de l'autre côté, selon une profondeur par fonction
+  (hypothèse de scénario documentée dans le fichier).
+- Moteur ROE : LAD sous forme de territoire national (`LigneArretDefinie.territoire`) en plus de la droite axiale.
+
 ## Tests
 
 - `tests/test_roe.py` (19 tests), `tests/test_panneau_bas.py` (3 tests) ; `test_ui_siad.py` passe en ROE 3
@@ -94,4 +104,4 @@
 - `tests/test_tableau_bord.py` (10 tests : synthèses, brouillard, espaces de travail, validation, recadrage).
 - `tests/test_materiels.py` (12 tests : traçabilité des sources, conversions, effets moteur).
 - `tests/test_orbat.py` (5 tests).
-- Suite complète : **167 tests, 100 % verts**.
+- Suite complète : **168 tests, 100 % verts**.
