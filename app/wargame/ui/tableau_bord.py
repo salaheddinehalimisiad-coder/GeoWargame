@@ -13,7 +13,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QSizePolicy, QToolButton,
                                QVBoxLayout, QWidget)
 
@@ -313,7 +313,10 @@ class _CarteCamp(QFrame):
             self.grille.addWidget(ic, r, c * 2)
             self.grille.addWidget(val, r, c * 2 + 1)
         self.note.setText(f"{s['unites_vivantes']}/{s['unites_total']} unités actives · potentiel "
-                          f"{s['potentiel_pct']:.0f} % de l'initial")
+                          f"{s['potentiel_pct']:.0f} % de l'initial\nObs. {s['observation_pct']:.0f} % de la zone"
+                          f" · mobilité {s['mobilite_pct']:.0f} %")
+        self.note.setToolTip("Capacité d'observation : part de la zone vue par les capteurs du camp.\n"
+                             "Mobilité relative : points de mouvement disponibles (carburant, chenilles) / nominaux.")
         self.barre.definir(s["potentiel_pct"])
 
 
@@ -453,7 +456,8 @@ class ListeAlertes(QWidget):
 class FriseChronologique(QWidget):
     """Frise du rejeu : une colonne par instantané, une ligne par famille d'événements."""
     instantaneChoisi = Signal(int)
-    LIGNES = [("ordre", "Ordres", "#38bdf8"), ("detection", "Détections", "#fbbf24"),
+    LIGNES = [("ordre", "Ordres", "#38bdf8"), ("decision", "Décisions", "#34d399"),
+              ("evenement", "Événements", "#f59e0b"), ("detection", "Détections", "#fbbf24"),
               ("engagement", "Engagements", "#f87171"), ("perte", "Pertes", "#ef4444")]
 
     def __init__(self, parent=None):

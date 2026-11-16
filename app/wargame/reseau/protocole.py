@@ -12,15 +12,20 @@ Messages serveur -> client :
   HELLO_OK        {"type": "hello_ok", "camp": "blue" | "red", "tour_max": int}
   HELLO_REFUS     {"type": "hello_refus", "raison": str}
   ORDERS_ACK      {"type": "orders_ack"}
+  ORDRES_REFUSES  {"type": "ordres_refuses", "refus": [{"unite_id", "cible_hex", "statut", "message",
+                   "requiert_autorisation"}], "en_attente": bool}   (ROE : refus ou alerte ROE 2)
   PERCEIVED_STATE {"type": "perceived_state", "tour": int, "phase": str, "heure": str,
                    "unites": [...], "contacts": [...], "cellules_vues": [...],
-                   "journal": [...], "en_attente": bool, "termine": bool}
+                   "journal": [...], "en_attente": bool, "termine": bool,
+                   "roe": {"posture", "libelle", "soumis", "lad": [...]}}
+
+Pour les unités ADVERSES, seul ce que le camp a détecté est transmis : position ESTIMÉE, type, précision
+et ancienneté du contact — jamais la position réelle, la santé, les munitions ni les sous-systèmes.
   ERREUR          {"type": "erreur", "message": str}
 """
 from __future__ import annotations
 
 import json
-from dataclasses import asdict
 from typing import Any
 
 from wargame.moteur.partie import Ordre, Partie
@@ -47,21 +52,36 @@ def unite_vers_dict(u: Unite) -> dict:
 
 
 def ordre_vers_dict(o: Ordre) -> dict:
-    d = {"unite_id": o.unite_id, "type": o.type, "cible_hex": o.cible_hex, "cible_systeme": o.cible_systeme}
+    d = {"unite_id": o.unite_id, "type": o.type, "cible_hex": o.cible_hex, "cible_systeme": o.cible_systeme,
+         "autorisation_commandement": bool(o.autorisation_commandement)}
     if o.itineraire:
         d["itineraire"] = [int(h) for h in o.itineraire]
     return d
 
 
 def dict_vers_ordre(d: dict) -> Ordre:
-    return Ordre(unite_id=d["unite_id"], type=d["type"], cible_hex=int(d["cible_hex"]),
-                cible_systeme=d.get("cible_systeme"),
-                itineraire=[int(h) for h in d["itineraire"]] if d.get("itineraire") else None)
+    """Ordre reçu du fil. Lève ValueError si le message est mal formé (traité par le serveur)."""
+    try:
+        cible = d.get("cible_hex")
+        return Ordre(unite_id=str(d["unite_id"]), type=str(d["type"]),
+                     cible_hex=int(cible) if cible is not None else None,
+                     cible_systeme=d.get("cible_systeme"),
+                     itineraire=[int(h) for h in d["itineraire"]] if d.get("itineraire") else None,
+                     autorisation_commandement=bool(d.get("autorisation_commandement", False)))
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError(f"ordre mal formé : {d!r}") from exc
 
 
 def contact_vers_dict(c) -> dict:
     return {"unite_id": c.unite_id, "hex_estime": c.hex_estime, "tour_observation": c.tour_observation,
-            "precision_cellules": c.precision_cellules}
+            "precision_cellules": c.precision_cellules, "confiance": getattr(c, "confiance", None)}
+
+
+def contact_vers_unite(u: Unite, c) -> dict:
+    """Unité adverse telle que le camp la perçoit : position estimée, type ; aucun état interne."""
+    return {"id": u.id, "nom": "Contact adverse", "camp": u.camp.value, "type": u.type, "hex_id": c.hex_estime,
+            "points_mouvement": 0, "stats": {}, "sous_systemes": {}, "capacites": {}, "contact": True,
+            "precision_cellules": c.precision_cellules, "tour_observation": c.tour_observation}
 
 
 # -------------------------------------------------------------------- état perçu (brouillard de guerre)
@@ -72,8 +92,8 @@ def etat_percu_vers_message(partie: Partie, camp: Camp, n_evt_envoyes: int) -> d
     client » exigée par la mission — le filtrage se fait ici, côté serveur, pas dans l'IHM cliente.
     """
     etat: EtatPercu = partie.percu[camp]
-    unites_visibles = [unite_vers_dict(u) for u in partie.unites.values()
-                       if u.camp == camp or u.id in etat.contacts]
+    unites_visibles = [unite_vers_dict(u) if u.camp == camp else contact_vers_unite(u, etat.contacts[u.id])
+                       for u in partie.unites.values() if u.camp == camp or u.id in etat.contacts]
     evts = partie.journal.evenements
     journal = [{"tour": e.tour, "phase": e.phase, "type": e.type.value, "camp": e.camp, "message": e.message}
               for e in evts[n_evt_envoyes:] if e.camp in (None, camp.value)]
@@ -81,7 +101,20 @@ def etat_percu_vers_message(partie: Partie, camp: Camp, n_evt_envoyes: int) -> d
             "phase": partie.phase.value, "heure": partie.heure,
             "unites": unites_visibles, "contacts": [contact_vers_dict(c) for c in etat.contacts.values()],
             "cellules_vues": sorted(etat.cellules_vues), "journal": journal,
-            "en_attente_ordres": partie.phase.value == "ordres", "termine": partie.terminee()}
+            "en_attente_ordres": partie.phase.value == "ordres" and not partie.terminee(),
+            "termine": partie.terminee(), "roe": _roe_vers_dict(partie, camp)}
+
+
+def _roe_vers_dict(partie: Partie, camp: Camp) -> dict:
+    from wargame.moteur.roe import LIBELLES_ROE
+    soumis = partie.camp_roe == camp
+    lad = partie.lad.cellules(partie.graphe) if (soumis and partie.lad is not None) else []
+    return {"soumis": soumis, "posture": partie.posture_roe.value if soumis else None,
+            "libelle": LIBELLES_ROE.get(partie.posture_roe, "") if soumis else "", "lad": lad}
+
+
+def message_ordres_refuses(refus: list[dict], en_attente: bool) -> dict:
+    return {"type": "ordres_refuses", "refus": refus, "en_attente": en_attente}
 
 
 def message_hello(role: str) -> dict:

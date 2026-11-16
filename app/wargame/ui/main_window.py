@@ -28,7 +28,7 @@ from wargame.moteur import combat
 from wargame.moteur.aide_decision import evaluer_options_deplacement, evaluer_prediction_combat
 from wargame.moteur.bilan import indicateurs, rapport_de_force
 from wargame.moteur.capteurs_overlay import halos_camp
-from wargame.moteur.deplacement import Graphe, a_etoile_risque, calculer_carte_menace
+from wargame.moteur.deplacement import Graphe, calculer_carte_menace
 from wargame.moteur.journal import TypeEvt
 from wargame.moteur.partie import Ordre, Partie, Phase
 from wargame.moteur.roe import LIBELLES_ROE, LigneArretDefinie, PostureROE, ViolationROE
@@ -70,7 +70,9 @@ INDICATEURS = [("unites_initiales", "Unités engagées"), ("unites_detruites", "
                ("sante_moyenne", "Santé moyenne"), ("ordres", "Ordres donnés"),
                ("ordres_par_tour", "Charge décisionnelle (ordres / tour)"), ("cellules_parcourues", "Cellules parcourues"),
                ("detections", "Détections"), ("engagements", "Engagements"), ("objectifs_tenus", "Points d'objectif tenus"),
-               ("cda", "Charge Décisionnelle Abstraite — CDA moyenne (0–100)"), ("cda_max", "CDA — pic")]
+               ("cda", "Charge Décisionnelle Abstraite — CDA moyenne (0–100)"), ("cda_max", "CDA — pic"),
+               ("disponibilite_pct", "Disponibilité relative (%)"), ("observation_pct", "Capacité d'observation (% zone)"),
+               ("mobilite_pct", "Mobilité relative (%)")]
 NOMS_CAMP = {"blue": "Bleu", "red": "Rouge"}
 NOMS_TYPE = {"tank": "Blindé", "infantry": "Infanterie", "mech_infantry": "Infanterie mécanisée",
              "artillery": "Artillerie", "defense": "Défense sol-air", "observation": "Reconnaissance",
@@ -98,9 +100,15 @@ class MainWindow(QMainWindow):
         self.setStyleSheet(style.QSS)
         self.carte: Carte | None = None
         self.partie: Partie | None = None
+        self.serveur = None                 # ServeurArbitre en mode multi-postes (main.py --role arbitre)
         self.vue_camp: str | None = None
         self.unite_sel: str | None = None
         self._n_evts_sonorises = 0
+        # CdC § 20 : authentification de l'arbitrage et journal d'audit des actions sensibles
+        from wargame.config import CONFIG_DIR
+        from wargame.securite import GestionnaireAcces, JournalAudit
+        self.acces = GestionnaireAcces(CONFIG_DIR / "securite.json")
+        self.audit = JournalAudit(OUTPUT_DIR / "audit_arbitre.jsonl")
         self._selection_combinee: list[str] = []
         self._cible_combinee: str | None = None
         self.panneau_combine: PanneauAttaqueCombinee | None = None
@@ -150,9 +158,9 @@ class MainWindow(QMainWindow):
         tb.setMovable(False)
         self.addToolBar(tb)
         emb = QLabel("✪", objectName="embleme")
-        titre = QLabel("<span style='font-size:15px; font-weight:800; letter-spacing:2px'>BOUCLIER · SIAD</span>"
-                       "<br><span style='color:#8b97b0; font-size:11px'>Wargame géospatial d'aide à la décision — ANP</span>",
+        titre = QLabel("<span style='font-size:15px; font-weight:800; letter-spacing:2px'>BOUCLIER · SIAD</span>",
                        objectName="titre_app")
+        titre.setToolTip("Wargame géospatial d'aide à la décision — ANP (PFE EMP / CNEST, option SIAD)")
         tb.addWidget(emb)
         tb.addWidget(titre)
         tb.addSeparator()
@@ -180,13 +188,23 @@ class MainWindow(QMainWindow):
         self.horloge = QLabel("Aucune partie", objectName="horloge")
         self.horloge_reelle = QLabel("--:--:--", objectName="horloge_reelle")
         self.horloge_reelle.setToolTip("Heure locale du poste")
-        for w in (self.statut_sim, self.phase_lbl, self.horloge, self.horloge_reelle):
+        for w in (self.statut_sim, self.phase_lbl, self.horloge):
             tb.addWidget(w)
+        self.statusBar().addPermanentWidget(self.horloge_reelle)
         self._minuteur_horloge = QTimer(self)
         self._minuteur_horloge.timeout.connect(
-            lambda: self.horloge_reelle.setText("🕒 " + QTime.currentTime().toString("HH:mm:ss")))
+            lambda: (self.horloge_reelle.setText("🕒 " + QTime.currentTime().toString("HH:mm:ss")),
+                     self._tic_delai()))
         self._minuteur_horloge.start(1000)
         self.horloge_reelle.setText("🕒 " + QTime.currentTime().toString("HH:mm:ss"))
+        self.delai_lbl = QLabel("", objectName="delai")
+        self.delai_lbl.setToolTip("Délai de décision restant pour la phase d'ordres (CdC § 8)")
+        # dans une barre d'outils, la visibilité se pilote par l'action associée (pas par le widget)
+        self._act_delai = tb.addWidget(self.delai_lbl)
+        self._act_delai.setVisible(False)
+        from wargame.moteur.temps import MinuteurDecision, ParametresTemps
+        self.params_temps = ParametresTemps()
+        self.minuteur = MinuteurDecision(None)
 
         # ---- rangée 2 : barre de commandement (vue, IA, rapport de force, ROE, validation)
         self.addToolBarBreak()
@@ -231,10 +249,32 @@ class MainWindow(QMainWindow):
         espace2.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         tb_sit.addWidget(espace2)
         self.bouton = QPushButton("Phase suivante  ▶", objectName="primaire")
-        self.bouton.setShortcut("Space")
+        # Raccourci Espace porté par la fenêtre : QAbstractButton.setText() efface le raccourci du bouton à
+        # chaque changement de libellé (« VALIDER LES ORDRES » / « Phase suivante »), d'où un Espace inopérant.
+        from PySide6.QtGui import QShortcut
+        self.raccourci_phase = QShortcut(QKeySequence(Qt.Key_Space), self, activated=self._phase)
+        self.raccourci_phase.setContext(Qt.WindowShortcut)
         self.bouton.setToolTip("Passer à la phase suivante (Espace)")
         self.bouton.clicked.connect(self._phase)
         self.bouton.setEnabled(False)
+        self.b_auto = QToolButton(objectName="btn_auto")
+        self.b_auto.setText("▶ Auto")
+        self.b_auto.setCheckable(True)
+        self.b_auto.setToolTip("Mode accéléré : enchaîne automatiquement les phases (CdC § 8). "
+                               "Décoché : mode pas-à-pas (Espace).")
+        self.b_auto.toggled.connect(self._basculer_auto)
+        self.vitesse_auto = QComboBox()
+        for lib, ms in (("×1", 2000), ("×2", 1000), ("×4", 500), ("×8", 250)):
+            self.vitesse_auto.addItem(lib, ms)
+        self.vitesse_auto.setToolTip("Vitesse du mode accéléré (une phase toutes les 2 s à ×1)")
+        self.vitesse_auto.currentIndexChanged.connect(
+            lambda: self._minuteur_auto.setInterval(self.vitesse_auto.currentData()))
+        self._minuteur_auto = QTimer(self)
+        self._minuteur_auto.setInterval(2000)
+        self._minuteur_auto.timeout.connect(self._tic_auto)
+        tb_sit.addWidget(QLabel("TEMPS", objectName="etiquette"))
+        tb_sit.addWidget(self.b_auto)
+        tb_sit.addWidget(self.vitesse_auto)
         tb_sit.addWidget(self.bouton)
         # raccourcis de carte (les boutons sont posés sur la carte)
         for sc, fn in (("F", lambda: self.view.fit()), (QKeySequence.ZoomIn, lambda: self.view.zoomer(1.25)),
@@ -357,6 +397,20 @@ class MainWindow(QMainWindow):
         self.curseur.valueChanged.connect(self._rejouer)
         retour = QPushButton("Revenir au présent")
         retour.clicked.connect(lambda: self.curseur.setValue(self.curseur.maximum()))
+        self.b_lecture = QPushButton("▶ Lecture")
+        self.b_lecture.setCheckable(True)
+        self.b_lecture.setToolTip("Lecture du rejeu (pause en recliquant) — CdC § 14")
+        self.b_lecture.toggled.connect(self._basculer_lecture_rejeu)
+        self.vitesse_rejeu = QComboBox()
+        for lib, ms in (("×0,5", 2000), ("×1", 1000), ("×2", 500), ("×4", 250)):
+            self.vitesse_rejeu.addItem(lib, ms)
+        self.vitesse_rejeu.setCurrentIndex(1)
+        self.vitesse_rejeu.setToolTip("Lecture ralentie ou accélérée (un instantané par seconde à ×1)")
+        self.vitesse_rejeu.currentIndexChanged.connect(
+            lambda: self._minuteur_rejeu.setInterval(self.vitesse_rejeu.currentData()))
+        self._minuteur_rejeu = QTimer(self)
+        self._minuteur_rejeu.setInterval(1000)
+        self._minuteur_rejeu.timeout.connect(self._tic_rejeu)
         self.cb_verite = QCheckBox("Superposer Vérité Terrain (Arbitre)")
         self.cb_verite.setToolTip("Au rejeu, superpose en rouge translucide la position réelle des unités ennemies "
                                   "à la situation perçue sous brouillard (vue Bleu ou Rouge) : révèle les surprises tactiques.")
@@ -366,6 +420,8 @@ class MainWindow(QMainWindow):
         rl.addWidget(self.rejeu_titre)
         rl.addWidget(self.curseur)
         h = QHBoxLayout()
+        h.addWidget(self.b_lecture)
+        h.addWidget(self.vitesse_rejeu)
         h.addWidget(retour)
         h.addSpacing(16)
         h.addWidget(self.cb_verite)
@@ -434,6 +490,11 @@ class MainWindow(QMainWindow):
         arb.addSeparator()
         self.act_menace = QAction("Afficher la carte de menace (Threat Heatmap)", self, checkable=True, triggered=self._toggle_menace)
         arb.addAction(self.act_menace)
+        arb.addSeparator()
+        arb.addAction(QAction("Déclencher un événement du scénario…", self, triggered=self._arbitre_evenement))
+        arb.addSeparator()
+        arb.addAction(QAction("Définir le mot de passe de l'arbitre…", self, triggered=self._definir_mot_de_passe))
+        arb.addAction(QAction("Verrouiller l'arbitrage", self, shortcut="Ctrl+L", triggered=self._verrouiller_arbitrage))
 
         h = self.menuBar().addMenu("&Aide")
         h.addAction(QAction("À propos de la carte…", self, triggered=self._apropos_carte))
@@ -457,35 +518,113 @@ class MainWindow(QMainWindow):
         self._maj_btn_suivi()
 
     def _enregistrer_scenario(self) -> None:
-        """Exporte l'état courant des unités en fichier scénario JSON (compatible Scenario.charger)."""
+        """Exporte la situation courante en scénario rechargeable (même format que `Scenario.load`) : on
+        repart du fichier source (doctrine, ORBAT, temps, événements, objectifs…) et on n'y remplace que
+        les unités (position, état, matériel), la posture ROE, l'heure de départ et les tours restants."""
         if not self.partie:
             return
         f, _ = QFileDialog.getSaveFileName(self, "Enregistrer le scénario", str(SCENARIO_DIR / "scenario_sauvegarde.json"), "JSON (*.json)")
         if not f:
             return
-        import json
-        unites_data = []
-        for u in self.partie.unites.values():
-            if u.stats.get("Santé", 0) > 0:
-                unites_data.append({
-                    "id": u.id,
-                    "nom": u.nom,
-                    "side": u.camp.value,
-                    "type": u.type,
-                    "hexId": u.hex_id,
-                    "stats": dict(u.stats),
-                    "sous_systemes": dict(u.sous_systemes) if u.motorisee else {}
-                })
-        data = {
-            "nom": "Scénario sauvegardé",
-            "unites": unites_data
-        }
-        with open(f, "w", encoding="utf-8") as fp:
-            json.dump(data, fp, indent=2, ensure_ascii=False)
+        self.sauvegarder_scenario(Path(f))
         self.statusBar().showMessage(f"Scénario sauvegardé dans {Path(f).name}", 5000)
+
+    def sauvegarder_scenario(self, chemin: Path) -> None:
+        import json
+        p = self.partie
+        source = getattr(self, "chemin_scenario", None)
+        try:
+            data = json.loads(Path(source).read_text(encoding="utf-8")) if source else {}
+        except (OSError, ValueError):
+            data = {}
+        for cle in ("blue", "red", "unites", "nom"):                 # anciens formats : remplacés par "units"
+            data.pop(cle, None)
+        sources = getattr(self, "_source_unites", {})
+        unites = []
+        for u in p.unites.values():
+            if u.stats.get("Santé", 0) <= 0:
+                continue
+            s0 = sources.get(u.id, {})
+            d = {"hexId": u.hex_id, "side": u.camp.value, "typeKey": u.type, "name": u.nom,
+                 "country": s0.get("country", ""), "stats": dict(u.stats)}
+            if s0.get("materiel"):
+                d["materiel"] = s0["materiel"]
+            if u.motorisee:
+                d["sous_systemes"] = dict(u.sous_systemes)
+            unites.append(d)
+        data["units"] = unites
+        data["name"] = f"{getattr(self, 'nom_scenario', 'Scénario')} — sauvegarde au tour {p.tour}"
+        data["turnLimit"] = max(1, p.tour_max - p.tour + 1)
+        doctrine = dict(data.get("doctrine") or {})
+        if p.camp_roe is not None:
+            doctrine["camp"] = p.camp_roe.value
+            doctrine["roe"] = p.posture_roe.value
+            data["doctrine"] = doctrine
+        m = p.heure_debut_min + (p.tour - 1) * p.minutes_par_tour
+        temps = dict(data.get("temps") or {})
+        temps["heure_debut"] = f"{m % 1440 // 60:02d}:{m % 60:02d}"
+        temps["minutes_par_tour"] = p.minutes_par_tour
+        data["temps"] = temps
+        Path(chemin).write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    def _autoriser(self, action: str, **details) -> bool:
+        """Contrôle d'accès des actions d'arbitrage (CdC § 20) : mot de passe si configuré, audit systématique."""
+        from PySide6.QtWidgets import QInputDialog, QLineEdit
+        if self.acces.autorise():
+            self.audit.consigner("arbitre", action, "autorisé" if self.acces.configure
+                                 else "autorisé (protection non configurée)", **details)
+            return True
+        if self.acces.bloque() > 0:
+            self.statusBar().showMessage(f"Arbitrage verrouillé : trop d'échecs, réessayez dans "
+                                         f"{self.acces.bloque():.0f} s.", 6000)
+            self.audit.consigner("arbitre", action, "refusé (blocage)", **details)
+            return False
+        mdp, ok = QInputDialog.getText(self, "Authentification de l'arbitre",
+                                       "Mot de passe de l'arbitre :", QLineEdit.Password)
+        if ok and self.acces.deverrouiller(mdp):
+            self.audit.consigner("arbitre", action, "autorisé (authentifié)", **details)
+            return True
+        self.audit.consigner("arbitre", action, "refusé (authentification)", **details)
+        self.statusBar().showMessage("Accès arbitre refusé.", 6000)
+        return False
+
+    def _definir_mot_de_passe(self) -> None:
+        from PySide6.QtWidgets import QInputDialog, QLineEdit
+        actuel = None
+        if self.acces.configure:
+            actuel, ok = QInputDialog.getText(self, "Mot de passe de l'arbitre", "Mot de passe actuel :",
+                                              QLineEdit.Password)
+            if not ok:
+                return
+        nouveau, ok = QInputDialog.getText(self, "Mot de passe de l'arbitre",
+                                           "Nouveau mot de passe (8 caractères minimum) :", QLineEdit.Password)
+        if not ok:
+            return
+        confirmation, ok = QInputDialog.getText(self, "Mot de passe de l'arbitre", "Confirmer le mot de passe :",
+                                                QLineEdit.Password)
+        if not ok or confirmation != nouveau:
+            QMessageBox.warning(self, "Mot de passe", "Les deux saisies ne correspondent pas.")
+            return
+        try:
+            self.acces.definir_mot_de_passe(nouveau, actuel)
+        except (ValueError, PermissionError) as exc:
+            self.audit.consigner("arbitre", "administrer_securite", f"refusé ({exc})")
+            QMessageBox.warning(self, "Mot de passe", str(exc))
+            return
+        self.audit.consigner("arbitre", "administrer_securite", "mot de passe défini")
+        self.statusBar().showMessage("Mot de passe de l'arbitre enregistré (empreinte PBKDF2 salée).", 6000)
+
+    def _verrouiller_arbitrage(self) -> None:
+        self.acces.verrouiller()
+        self.audit.consigner("arbitre", "administrer_securite", "session d'arbitrage verrouillée")
+        if self.vue_camp is None and self.acces.configure:
+            self.vue.setCurrentIndex(1)                     # retour à une vue de camp
+        self.statusBar().showMessage("Arbitrage verrouillé.", 5000)
 
     def _arbitre_detruire(self) -> None:
         if not self.partie or not self.unite_sel:
+            return
+        if not self._autoriser("modifier_etat", operation="neutraliser", unite=self.unite_sel):
             return
         if self.partie.arbitre_detruire_unite(self.unite_sel):
             self._rafraichir()
@@ -494,6 +633,8 @@ class MainWindow(QMainWindow):
     def _arbitre_ravitailler(self) -> None:
         if not self.partie or not self.unite_sel:
             return
+        if not self._autoriser("modifier_etat", operation="ravitailler", unite=self.unite_sel):
+            return
         if self.partie.arbitre_ravitailler_unite(self.unite_sel):
             self._rafraichir()
             self.statusBar().showMessage(f"Arbitre : unité {self.unite_sel} réapprovisionnée.", 4000)
@@ -501,6 +642,9 @@ class MainWindow(QMainWindow):
     def _arbitre_teleporter(self) -> None:
         if not self.partie or not self.unite_sel or self.view.selected is None:
             self.statusBar().showMessage("Arbitre : sélectionnez d'abord une unité, puis cliquez sur la cellule de destination.", 4000)
+            return
+        if not self._autoriser("modifier_etat", operation="repositionner", unite=self.unite_sel,
+                               cellule=self.view.selected):
             return
         if self.partie.arbitre_deplacer_unite(self.unite_sel, self.view.selected):
             self._rafraichir()
@@ -611,6 +755,8 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Scénario", "Ouvrez d'abord une carte.")
             return 0
         sc = Scenario.load(path)
+        self.chemin_scenario = Path(path)
+        self._source_unites = {f"{u['side']}{k}": u for k, u in enumerate(sc.units)}
         unites = {}
         for k, u in enumerate(sc.units):
             if int(u["hexId"]) not in self.carte.by_id:
@@ -618,15 +764,19 @@ class MainWindow(QMainWindow):
             uid = f"{u['side']}{k}"
             unites[uid] = Unite(uid, u["name"] or uid, Camp(u["side"]), u["type"], int(u["hexId"]),
                                 stats={"Santé": 100, "Morale": 100, "Munitions": 100, "Carburant": 100} | dict(u["stats"]))
+            if u.get("sous_systemes") and unites[uid].motorisee:
+                unites[uid].sous_systemes.update({k2: float(v) for k2, v in u["sous_systemes"].items()})
         # Matériels réels (catalogue sourcé) : capacités physiques converties dans le moteur
         from wargame.moteur.materiels import appliquer_materiel, charger_catalogue, pas_km_de_graphe
         graphe = Graphe(self.carte.hex, self.carte.edges)
+        from wargame.moteur.temps import MinuteurDecision, ParametresTemps
+        params_temps = ParametresTemps.depuis_dict(sc.temps)
         catalogue = charger_catalogue()
         pas_km = pas_km_de_graphe(graphe)
         for k, u in enumerate(sc.units):
             uid = f"{u['side']}{k}"
             if uid in unites and u.get("materiel") in catalogue:
-                appliquer_materiel(unites[uid], catalogue[u["materiel"]], pas_km, 30)
+                appliquer_materiel(unites[uid], catalogue[u["materiel"]], pas_km, params_temps.minutes_par_tour)
         self.catalogue_materiels = catalogue
         from wargame.moteur.orbat import charger_orbat, verifier
         self.orbat = charger_orbat(sc.orbat)
@@ -636,8 +786,27 @@ class MainWindow(QMainWindow):
         tours_requis = {int(o["hexId"]): int(o.get("tours_requis", 0)) for o in obj}
         camp_objectif = {int(o["hexId"]): str(o["camp"]) for o in obj if o.get("camp")}
         self.partie = Partie(graphe, unites, tour_max=sc.turn_limit,
-                             objectifs=objectifs, tours_requis=tours_requis, camp_objectif=camp_objectif)
+                             objectifs=objectifs, tours_requis=tours_requis, camp_objectif=camp_objectif,
+                             minutes_par_tour=params_temps.minutes_par_tour,
+                             heure_debut_min=params_temps.heure_debut_min)
+        from wargame.moteur.evenements import charger_evenements
+        self.partie.evenements_scenario = charger_evenements(sc.evenements)
+        from wargame.moteur.pedagogie import charger_objectifs
+        self.partie.objectifs_pedagogiques = charger_objectifs(sc.objectifs_pedagogiques)
+        self.params_temps = params_temps
+        self.minuteur = MinuteurDecision(params_temps.delai_decision_s)
+        self.minuteur.demarrer()
         self._appliquer_doctrine(sc.doctrine)
+        from wargame.moteur.journal import TypeEvt as _T
+        from wargame.securite import empreinte_fichier
+        empreinte = empreinte_fichier(path)
+        self.partie._log(_T.SYSTEME, None, f"Scénario chargé : {sc.name} (SHA-256 {empreinte[:16]}…)",
+                         scenario=str(Path(path).name), empreinte_sha256=empreinte)
+        self.empreinte_scenario = empreinte
+        if not self.acces.configure:
+            self.statusBar().showMessage("Sécurité : aucun mot de passe arbitre défini (Arbitrage ▸ Définir le "
+                                         "mot de passe) — l'arbitrage n'est pas protégé.", 8000)
+        self.partie.evaluer_evenements()          # événements planifiés au tour 1
         self._n_evts_sonorises = 0
         self.bouton.setEnabled(True)
         self.setWindowTitle(f"Wargame — {sc.name}")
@@ -646,6 +815,11 @@ class MainWindow(QMainWindow):
         self.mission_scenario = sc.description or " · ".join(
             o.get("description", "") for o in sc.objectives if o.get("description")) or sc.name
         self._rafraichir()
+        if self.serveur is not None:
+            self.serveur.changer_partie(self.partie)
+        if not unites:
+            QMessageBox.warning(self, "Scénario", f"Le scénario « {sc.name} » ne place aucune unité sur cette "
+                                "carte : aucune partie ne peut être jouée.")
         self.statusBar().showMessage(f"Scénario « {sc.name} » : {len(unites)} unités placées sur {len(sc.units)}.", 8000)
         return len(unites)
 
@@ -681,7 +855,10 @@ class MainWindow(QMainWindow):
         self.phase_lbl.setObjectName(objet)
         self.phase_lbl.style().unpolish(self.phase_lbl)
         self.phase_lbl.style().polish(self.phase_lbl)
-        if p.phase == Phase.ORDRES:
+        if self.serveur is not None:
+            self.bouton.setText("FORCER LA RÉSOLUTION DU TOUR")
+            self.bouton.setObjectName("valider")
+        elif p.phase == Phase.ORDRES:
             self.bouton.setText("VALIDER LES ORDRES")
             self.bouton.setObjectName("valider")
         else:
@@ -840,6 +1017,18 @@ class MainWindow(QMainWindow):
                 succes = False
             self.view.declencher_tir(att.hex_id, hex_cible, att.type, succes)
 
+    def _cible_connue(self, hex_id: int, camp_tireur: str):
+        """Unité adverse visée sur `hex_id`, telle que le camp tireur la CONNAÎT : vérité terrain en vue
+        Arbitre, sinon uniquement un contact du camp dont la position estimée est cette cellule
+        (le brouillard de guerre ne doit jamais être percé par l'aide à la décision)."""
+        p = self.partie
+        if self.vue_camp is None:
+            return next((c for c in p.vivantes() if c.hex_id == hex_id and c.camp.value != camp_tireur), None)
+        contacts = p.percu[Camp(camp_tireur)].contacts
+        uid = next((k for k, c in contacts.items() if c.hex_estime == hex_id), None)
+        u = p.unites.get(uid) if uid else None
+        return u if u is not None and u.stats.get("Santé", 100) > 0 else None
+
     def _selection_combinee_camp(self) -> str | None:
         p = self.partie
         if not p or not self._selection_combinee:
@@ -900,11 +1089,30 @@ class MainWindow(QMainWindow):
         if not p or len(self._selection_combinee) < 2:
             return
         self._cible_combinee = cible_id
-        touche, pertes = p.attaque_combinee(list(self._selection_combinee), cible_id)
+        if p.phase != Phase.ORDRES:
+            self.statusBar().showMessage("Le tir combiné se commande en phase « ordres ».", 5000)
+            return
+        try:
+            touche, pertes = p.attaque_combinee(list(self._selection_combinee), cible_id)
+        except ViolationROE as exc:
+            ev = exc.evaluation
+            accorde = ev.requiert_autorisation and QMessageBox.question(
+                self, "Confirmation — Commandement de Région Militaire",
+                f"{ev.message}\n\nLe Commandement de Région Militaire confirme-t-il l'engagement ?",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes
+            if not accorde:
+                self.statusBar().showMessage(f"⛔ Tir combiné refusé — {ev.message}", 10000)
+                self._remplir_journal()
+                self._maj_tableau_bord()
+                return
+            touche, pertes = p.attaque_combinee(list(self._selection_combinee), cible_id,
+                                                autorisation_commandement=True)
         if touche:
             self.statusBar().showMessage(f"Tir combiné : {pertes} % de pertes infligées.", 5000)
         else:
-            self.statusBar().showMessage("Tir combiné manqué.", 5000)
+            dernier = p.journal.evenements[-1] if p.journal.evenements else None
+            annule = dernier is not None and dernier.donnees.get("combinee") and "annulé" in dernier.message
+            self.statusBar().showMessage(dernier.message if annule else "Tir combiné manqué.", 6000)
         self._effacer_selection_combinee()
         self._remplir_journal()
         self._maj_unite()
@@ -1045,6 +1253,11 @@ class MainWindow(QMainWindow):
 
 
     def _set_vue(self, camp) -> None:
+        if camp is None and self.vue_camp is not None and not self._autoriser("voir_etat_reel"):
+            self.vue.blockSignals(True)
+            self.vue.setCurrentIndex([k for _l, k in VUES].index(self.vue_camp))
+            self.vue.blockSignals(False)
+            return
         self.vue_camp = camp
         self.unite_sel = None
         self.view.set_overlay({})
@@ -1055,16 +1268,31 @@ class MainWindow(QMainWindow):
     def _phase(self) -> None:
         if not self.partie or self.partie.terminee():
             return
+        if self.serveur is not None:
+            # Multi-postes : l'Arbitre ne fait pas avancer la partie seul (les commandants ne seraient
+            # pas informés) ; il force la résolution WEGO du tour, diffusée à Bleu et Rouge.
+            self.serveur.forcer_resolution()
+            self._rafraichir()
+            if self.partie.terminee():
+                self.bouton.setEnabled(False)
+                self.onglets_suivi.setCurrentWidget(self.onglet_debrief)
+            return
         if self.partie.phase == Phase.ORDRES and self.ia_rouge.isChecked():
             ia.planifier(self.partie, Camp.ROUGE)
         self.partie.phase_suivante()
         self.view.set_overlay({})
+        if self.partie.phase == Phase.ORDRES:
+            self.minuteur.demarrer()
+        else:
+            self.minuteur.arreter()
         if self.partie.phase != Phase.ORDRES:
             self.aide.effacer()
             self._analyse_dep = None
         self._rafraichir()
         if self.partie.terminee():
             self.bouton.setEnabled(False)
+            self.b_auto.setChecked(False)
+            self.minuteur.arreter()
             self.onglets_suivi.setCurrentWidget(self.onglet_debrief)
             self.statusBar().showMessage("Partie terminée : consultez le débriefing.", 10000)
 
@@ -1086,8 +1314,7 @@ class MainWindow(QMainWindow):
     def _on_right(self, hex_id: int, attaque: bool) -> None:
         p = self.partie
         if attaque and p and len(self._selection_combinee) >= 2:
-            cible = next((c for c in p.unites.values() if c.hex_id == hex_id
-                         and c.camp.value != self._selection_combinee_camp() and c.stats.get("Santé", 100) > 0), None)
+            cible = self._cible_connue(hex_id, self._selection_combinee_camp())
             if cible is not None:
                 self._resoudre_attaque_combinee(cible.id)
                 return
@@ -1100,8 +1327,7 @@ class MainWindow(QMainWindow):
             return
         if attaque:
             cible_systeme = None
-            cible = next((c for c in p.unites.values() if c.hex_id == hex_id and c.camp != u.camp
-                         and c.stats.get("Santé", 100) > 0), None)
+            cible = self._cible_connue(hex_id, u.camp.value)
             # Aide à la décision : analyse pré-tir (What-If), affichée AVANT la pose de l'ordre
             if cible is not None:
                 pred = evaluer_prediction_combat(u, cible, partie=p)
@@ -1180,6 +1406,82 @@ class MainWindow(QMainWindow):
                        + (f"\n\n{mat.notes}" if mat.notes else ""))
         g.addWidget(src, len(lignes) + 1, 0, 1, 2)
         return cadre
+
+    # ================================================================ temps (§ 8) et rejeu (§ 14)
+    def _tic_delai(self) -> None:
+        """Compte à rebours du délai de décision ; à l'expiration : alerte ou validation automatique."""
+        from wargame.moteur.journal import TypeEvt as _T
+        p = self.partie
+        if not p or not getattr(self, "minuteur", None) or not self.minuteur.actif or p.phase != Phase.ORDRES:
+            self._act_delai.setVisible(False)
+            return
+        r = self.minuteur.restant()
+        self._act_delai.setVisible(True)
+        self.delai_lbl.setText(f"⏳ {self.minuteur.format(r)}")
+        self.delai_lbl.setProperty("urgent", "true" if r <= 30 else "false")
+        self.delai_lbl.style().unpolish(self.delai_lbl)
+        self.delai_lbl.style().polish(self.delai_lbl)
+        if self.minuteur.premiere_expiration():
+            p._log(_T.SYSTEME, None, f"Délai de décision dépassé ({self.params_temps.delai_decision_s:.0f} s) — "
+                   + ("ordres validés automatiquement" if self.params_temps.expiration == "validation_auto"
+                      else "alerte au décideur"), delai_depasse=True)
+            self.statusBar().showMessage("⏳ Délai de décision dépassé.", 8000)
+            self._remplir_journal()
+            if self.params_temps.expiration == "validation_auto":
+                self._phase()
+
+    def _basculer_auto(self, actif: bool) -> None:
+        self.b_auto.setText("⏸ Pause" if actif else "▶ Auto")
+        if actif and self.partie and not self.partie.terminee():
+            self._minuteur_auto.start(self.vitesse_auto.currentData())
+        else:
+            self._minuteur_auto.stop()
+
+    def _tic_auto(self) -> None:
+        if not self.partie or self.partie.terminee() or self.serveur is not None:
+            self.b_auto.setChecked(False)
+            return
+        self._phase()
+
+    def _basculer_lecture_rejeu(self, actif: bool) -> None:
+        self.b_lecture.setText("⏸ Pause" if actif else "▶ Lecture")
+        if actif and self.partie:
+            if self.curseur.value() >= self.curseur.maximum():
+                self.curseur.setValue(0)
+            self._minuteur_rejeu.start(self.vitesse_rejeu.currentData())
+        else:
+            self._minuteur_rejeu.stop()
+
+    def _tic_rejeu(self) -> None:
+        if self.curseur.value() >= self.curseur.maximum():
+            self.b_lecture.setChecked(False)
+            return
+        self.curseur.setValue(self.curseur.value() + 1)
+
+    def _arbitre_evenement(self) -> None:
+        """Arbitre : déclenche un événement externe (manuel) du scénario (CdC § 11)."""
+        from PySide6.QtWidgets import QInputDialog
+        p = self.partie
+        if not p:
+            return
+        dispo = [e for e in p.evenements_scenario if e.manuel and (e.repetable or e.declenche_au_tour is None)]
+        if not dispo:
+            QMessageBox.information(self, "Événements", "Aucun événement manuel disponible dans ce scénario.")
+            return
+        noms = [e.nom for e in dispo]
+        choix, ok = QInputDialog.getItem(self, "Déclencher un événement", "Événement du scénario :", noms, 0, False)
+        if ok and choix and self._autoriser("declencher_evenement", evenement=dispo[noms.index(choix)].id):
+            self.declencher_evenement(dispo[noms.index(choix)].id)
+
+    def declencher_evenement(self, ev_id: str) -> bool:
+        if self.partie and self.partie.declencher_evenement(ev_id):
+            self.roe_box.blockSignals(True)
+            self.roe_box.setCurrentIndex(list(PostureROE).index(self.partie.posture_roe))
+            self.roe_box.blockSignals(False)
+            self.statusBar().showMessage("Événement déclenché par l'arbitre.", 6000)
+            self._rafraichir()
+            return True
+        return False
 
     # ================================================================ espaces de travail C4ISR
     def naviguer(self, cle: str) -> None:
@@ -1335,6 +1637,11 @@ class MainWindow(QMainWindow):
         self.synthese_rapport.setTextFormat(Qt.RichText)
         self.synthese_rapport.setAlignment(Qt.AlignTop | Qt.AlignLeft)
         g.addWidget(tbd.Carte("Synthèse de l'exercice", self.synthese_rapport), 1, 0)
+        self.table_peda = _table(0, ["Objectif pédagogique", "Mesuré", "Attendu", "Écart"])
+        self.table_peda.setWordWrap(True)
+        self.carte_peda = tbd.Carte("Objectifs pédagogiques — analyse des écarts (CdC § 14)", self.table_peda)
+        g.addWidget(self.carte_peda, 2, 0, 1, 2)
+        g.setRowMinimumHeight(2, 230)
         g.setColumnStretch(0, 2)
         g.setColumnStretch(1, 3)
         page.setWidget(inner)
@@ -1351,7 +1658,7 @@ class MainWindow(QMainWindow):
             return
         ami = self._camp_ami()
         adv = "red" if ami == "blue" else "blue"
-        etat = ("Partie terminée" if p.terminee() else "Simulation en cours")
+        etat = ("Terminée" if p.terminee() else "En cours")
         self.statut_sim.setText(f"● {etat} · Tour {min(p.tour, p.tour_max)}/{p.tour_max}")
         self.statut_sim.setProperty("termine", "true" if p.terminee() else "false")
         self.statut_sim.style().unpolish(self.statut_sim)
@@ -1389,6 +1696,10 @@ class MainWindow(QMainWindow):
                                   LIBELLES_ROE[p.posture_roe] + (" · LAD active" if p.lad else ""))
         self._maj_frise()
         self._maj_orbat()
+        if self.roe_box.currentData() != p.posture_roe:
+            self.roe_box.blockSignals(True)
+            self.roe_box.setCurrentIndex(list(PostureROE).index(p.posture_roe))
+            self.roe_box.blockSignals(False)
         if self.espace == "analyse":
             self._maj_analyse()
         elif self.espace == "rapports":
@@ -1520,6 +1831,7 @@ class MainWindow(QMainWindow):
                 it = QListWidgetItem(brut)
                 it.setData(DelegueHtml.ROLE_HTML, riche)
                 self.chrono_rapport.addItem(it)
+        self._maj_objectifs_pedagogiques()
         ind = indicateurs(p)
         ami = self._camp_ami()
         a = ind[ami]
@@ -1528,6 +1840,27 @@ class MainWindow(QMainWindow):
             f"santé moyenne {a['sante_moyenne']} %, {a['ordres']} ordres ({a['ordres_par_tour']} / tour), "
             f"CDA moyenne {a['cda']} (pic {a['cda_max']}).<br>"
             f"Contrôle des objectifs : {synthese.controle_objectifs(p, ami):.0f} % de la valeur.")
+
+    def _maj_objectifs_pedagogiques(self) -> None:
+        from wargame.moteur.pedagogie import analyser_ecarts, taux_atteinte
+        p = self.partie
+        objs = [o for o in getattr(p, "objectifs_pedagogiques", [])
+                if self.vue_camp is None or o.camp == self.vue_camp]
+        res = analyser_ecarts(p, objs)
+        self.table_peda.setRowCount(len(res))
+        for i, r in enumerate(res):
+            it = QTableWidgetItem(("✔ " if r["atteint"] else "✘ ") + r["intitule"])
+            it.setForeground(QColor(style.VERT_RADAR if r["atteint"] else style.ROUGE_HOSTILE))
+            it.setToolTip(f"{r['definition']}\n{r['statut']}")
+            self.table_peda.setItem(i, 0, it)
+            self.table_peda.setItem(i, 1, QTableWidgetItem(f"{r['valeur']:g}{r['unite']}"))
+            self.table_peda.setItem(i, 2, QTableWidgetItem(f"{r['comparateur']} {r['seuil']:g}{r['unite']}"))
+            e = QTableWidgetItem(f"{r['ecart']:+g}")
+            e.setForeground(QColor(style.VERT_RADAR if r["atteint"] else style.ROUGE_HOSTILE))
+            self.table_peda.setItem(i, 3, e)
+        titre = "Objectifs pédagogiques — analyse des écarts (CdC § 14)"
+        self.carte_peda.titre.setText(f"{titre} · {taux_atteinte(res):.0f} % atteints" if res
+                                      else titre + " · aucun objectif défini")
 
     def _exporter_json(self) -> None:
         if not self.partie:
@@ -1544,7 +1877,8 @@ class MainWindow(QMainWindow):
         p = self.partie
         contacts = p.percu[camp].contacts
         infos = [{"hex_estime": c.hex_estime, "precision_cellules": c.precision_cellules,
-                  "age_tours": p.tour - c.tour_observation,
+                  "age_tours": p.tour - c.tour_observation, "source": c.source, "capteur": c.capteur,
+                  "confiance_detection": c.confiance,
                   "confiance": confiance_iff(p, camp, p.unites.get(uid))} for uid, c in contacts.items()]
         sit = {"unites_amies_actives": len(p.vivantes(camp)), "contacts": len(contacts),
                "posture_roe": p.posture_roe.value}
@@ -1765,6 +2099,8 @@ class MainWindow(QMainWindow):
         from wargame.moteur.rapport_rex import generer_rapport_rex
         sortie = generer_rapport_rex(self.partie, chemin.with_suffix(".html"),
                                      nom_scenario=getattr(self, "nom_scenario", None))
+        self._dernier_rex = sortie
+        self.b_ouvrir_rex.setEnabled(True)
         self.statusBar().showMessage(f"Rapport REX généré : {sortie.name}", 6000)
 
     # ================================================================ carte

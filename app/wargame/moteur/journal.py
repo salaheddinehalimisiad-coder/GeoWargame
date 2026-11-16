@@ -15,6 +15,7 @@ class TypeEvt(str, Enum):
     PERTE = "perte"
     SYSTEME = "systeme"
     DECISION = "decision"        # CdC § 13 : options, choix, heure, résultat
+    EVENEMENT = "evenement"      # CdC § 13 : déclenchement, condition satisfaite, événement externe
 
 
 @dataclass

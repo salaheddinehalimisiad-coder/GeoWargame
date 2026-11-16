@@ -97,6 +97,56 @@
   (hypothèse de scénario documentée dans le fichier).
 - Moteur ROE : LAD sous forme de territoire national (`LigneArretDefinie.territoire`) en plus de la droite axiale.
 
+## Temps, événements et lecture du rejeu (CdC § 8, § 11, § 13, § 14, § 15)
+
+- **Horloge configurable** (`wargame/moteur/temps.py`, bloc `temps` du scénario) : heure de début, durée du tour.
+- **Délai de décision configurable** : compte à rebours dans l'en-tête pendant la phase d'ordres (rouge sous 30 s) ;
+  à l'expiration, alerte journalisée ou validation automatique des ordres (`expiration`).
+- **Mode pas-à-pas et accéléré** : bouton « Auto » (×1 à ×8) qui enchaîne les phases ; Espace = pas-à-pas.
+- **Événements planifiés ou conditionnels** (`wargame/moteur/evenements.py`, bloc `evenements`) : déclencheurs
+  `tour`, `lad_franchie_par`, `unite_detruite`, `objectif_tenu_par`, `manuel` ; effets `message`, `posture_roe` ;
+  nouveau type de journal `EVENEMENT`. L'arbitre déclenche les événements manuels (menu Arbitrage).
+- Scénario Bouclier : début 06h00, 3 min de décision ; ordre d'opération (T1), alerte d'incursion (LAD franchie),
+  première perte, passage ROE 3 et retour ROE 2 sur décision de l'arbitre — hypothèses de scénario.
+- **Rejeu** : lecture / pause, vitesse ×0,5 à ×4 ; frise avec lignes Décisions et Événements.
+
+## Objectifs pédagogiques et analyse des écarts (CdC § 14, § 15)
+
+- **`wargame/moteur/pedagogie.py`** : 9 indicateurs mesurés sur les traces de la session (tentatives de tir non
+  conformes aux ROE, tirs sur autorisation, part des ordres précédés d'une décision analysée, délai moyen de décision,
+  délais dépassés, objectif tenu, potentiel conservé, pertes amies, CDA moyenne) ; chaque objectif du scénario
+  (bloc `objectifs_pedagogiques`) est comparé à son seuil, écart signé et taux d'atteinte.
+- Scénario Bouclier : 6 objectifs ; **les seuils sont des propositions à valider par l'encadrement**.
+- REX : section « Analyse des écarts par rapport aux objectifs pédagogiques » ; page Rapports : tableau des écarts
+  (✔ / ✘, définition de l'indicateur en info-bulle) ; bouton « Ouvrir le dernier rapport généré » activé.
+
+## Compléments du cahier des charges (§ 6, § 10, § 20, § 22, § 24)
+
+- **§ 6** : chaque observation porte sa **source** (unité et famille de capteur) et sa **confiance** (probabilité de
+  détection) ; journalisée à la détection et à chaque précision de la piste ; affichée sur la carte.
+- **§ 10** : indicateurs de **capacité d'observation** (part de la zone vue), **mobilité relative** (PM disponibles /
+  nominaux) et **disponibilité relative** — tableau de bord, débriefing, cartes des forces.
+- **§ 20** : `wargame/securite.py` — RBAC (rôles Arbitre/Bleu/Rouge), mot de passe arbitre (PBKDF2-SHA256 salé,
+  blocage après 5 échecs) protégeant l'arbitrage et la vue Arbitre, **journal d'audit** des actions sensibles,
+  **empreinte SHA-256** du scénario consignée au chargement et dans le REX.
+- **§ 22** : `docs/GUIDE_UTILISATEUR.md`, `docs/DOCUMENTATION_TECHNIQUE.md` (architecture, formules, données,
+  matrice de conformité au cahier des charges).
+- **§ 24** : dépôt git, `.gitignore`, intégration continue GitHub Actions (`.github/workflows/tests.yml`) ;
+  test de reproductibilité à paramètres identiques.
+
+## Test de bout en bout sur l'écran réel
+
+- **`scripts/test_bout_en_bout.py`** : pilote l'application sur l'écran réel par de vrais événements souris /
+  clavier (18 étapes : scénario, ORBAT, sélection, mouvement + aide à la décision, validation, tours, incursion,
+  tir sous ROE 2, mode Auto, rejeu, analyse, rapports, REX, vue Bleu, Ctrl+J) et photographie chaque écran.
+- Anomalies trouvées et corrigées :
+  - **Espace ne faisait plus avancer la phase** : `setText()` du bouton effaçait son raccourci à chaque changement
+    de libellé — remplacé par un raccourci de fenêtre (test de non-régression ajouté) ;
+  - **indicateur « tentatives de tir non conformes »** : une alerte ROE 2 suivie de l'autorisation du Commandement
+    était comptée comme violation — c'est la procédure prévue (test de non-régression ajouté) ;
+  - en-tête trop large à 1536 px : sous-titre en info-bulle, horloge réelle déplacée dans la barre d'état ;
+    objectif stratégique tronqué (texte complet en info-bulle).
+
 ## Tests
 
 - `tests/test_roe.py` (19 tests), `tests/test_panneau_bas.py` (3 tests) ; `test_ui_siad.py` passe en ROE 3
@@ -104,4 +154,16 @@
 - `tests/test_tableau_bord.py` (10 tests : synthèses, brouillard, espaces de travail, validation, recadrage).
 - `tests/test_materiels.py` (12 tests : traçabilité des sources, conversions, effets moteur).
 - `tests/test_orbat.py` (5 tests).
-- Suite complète : **168 tests, 100 % verts**.
+- `tests/test_temps_evenements.py` (11 tests).
+- `tests/test_pedagogie.py` (6 tests).
+- `tests/test_securite_observations.py` (9 tests : observations, indicateurs, sécurité, reproductibilité).
+- Suite complète : **196 tests, 100 % verts** ; test de bout en bout : 18/18 étapes.
+
+## Corrections de l'audit (16/11/2026) — voir `docs/AUDIT.md`
+- ROE : tir combiné et tir d'opportunité (Overwatch) désormais soumis aux règles d'engagement.
+- Brouillard de guerre : ciblage limité aux contacts en vue filtrée ; protocole réseau sans position réelle ni état des unités adverses.
+- Multi-postes : Arbitre = « Forcer la résolution du tour », diffusion des actions d'arbitrage, exécution dans le thread Qt, changement de scénario propagé ; ROE 2 avec confirmation du Commandement sur les postes Bleu / Rouge.
+- Robustesse : validation des ordres, serveur tolérant aux messages fautifs, arrêt en fin de partie.
+- Sauvegarde de scénario rechargeable (doctrine, ORBAT, matériels conservés).
+- WEGO : combat direct simultané, ordre des mouvements tiré au sort (graine).
+- Tests : `tests/test_audit.py` (20 tests) — 216 tests verts.

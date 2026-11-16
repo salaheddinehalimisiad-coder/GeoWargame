@@ -14,7 +14,7 @@ import socket
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QObject, Qt, QTimer, Signal, Slot
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from wargame.config import OUTPUT_DIR
@@ -50,6 +50,19 @@ def _lancer_solo(app: QApplication, carte: Path | None, scenario: Path | None) -
     return app.exec()
 
 
+class _RelaisQt(QObject):
+    """Exécute dans le thread Qt une fonction émise depuis un thread réseau."""
+    appel = Signal(object)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.appel.connect(self._executer, Qt.QueuedConnection)
+
+    @Slot(object)
+    def _executer(self, f) -> None:
+        f()
+
+
 def _lancer_arbitre(app: QApplication, carte: Path | None, scenario: Path | None, host: str, port: int) -> int:
     from wargame.reseau.serveur import ServeurArbitre
 
@@ -59,7 +72,16 @@ def _lancer_arbitre(app: QApplication, carte: Path | None, scenario: Path | None
     if not w.partie:
         QMessageBox.critical(w, "Arbitre", "Un scénario est requis pour démarrer l'Arbitre (--scenario).")
         return 1
-    serveur = ServeurArbitre(w.partie, host=host, port=port)
+    # Toute action réseau sur la partie est rejouée dans le thread Qt (aucune modification concurrente
+    # du moteur pendant que la fenêtre Arbitre le lit).
+    relais = _RelaisQt(w)
+    serveur = ServeurArbitre(w.partie, host=host, port=port, executer=relais.appel.emit)
+    w.serveur = serveur
+    w.ia_rouge.setChecked(False)              # Rouge est un commandant humain en multi-postes
+    w.ia_rouge.setEnabled(False)
+    w.b_auto.setChecked(False)
+    w.b_auto.setEnabled(False)
+    w._rafraichir()
     port_reel = serveur.demarrer()
     ip = adresse_ip_locale() if host in ("0.0.0.0", "", "::") else host
     adresse = f"{ip}:{port_reel}"
@@ -76,6 +98,7 @@ def _lancer_arbitre(app: QApplication, carte: Path | None, scenario: Path | None
         w.statusBar().showMessage(
             f"Arbitre écoute sur {adresse} · {n}/2 commandant(s) connecté(s)" if n < 2
             else f"Arbitre écoute sur {adresse} · Bleu et Rouge connectés")
+        serveur.diffuser_si_nouveau()         # actions d'arbitrage, ROE, événements → postes informés
         if w._reseau_dirty:
             w._reseau_dirty = False
             w._rafraichir()

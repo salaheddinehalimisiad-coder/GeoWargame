@@ -64,7 +64,7 @@ def planifier(p: Partie, camp: Camp) -> list[Ordre]:
             it = p.graphe.a_etoile_risque(u.hex_id, but, u.mobilite, carte_menace, alpha=ALPHA_IA)
             if not it.trouve:
                 continue
-            o = Ordre(u.id, "mouvement", but)
+            o = Ordre(u.id, "mouvement", but, itineraire=list(it.cellules))
         try:
             p.donner_ordre(o)
         except ViolationROE:

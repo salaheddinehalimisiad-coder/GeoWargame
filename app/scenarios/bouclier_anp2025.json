@@ -1885,5 +1885,143 @@
    "observation": 2,
    "fort": 1
   }
- }
+ },
+ "temps": {
+  "minutes_par_tour": 30,
+  "heure_debut": "06:00",
+  "delai_decision_s": 180,
+  "expiration": "alerte",
+  "hypothese": "Paramètres d'exercice (CdC § 8) : début à 06h00, tours de 30 min, 3 min de réflexion par phase d'ordres."
+ },
+ "evenements": [
+  {
+   "id": "opord",
+   "nom": "Diffusion de l'ordre d'opération",
+   "declencheur": {
+    "tour": 1
+   },
+   "effets": [
+    {
+     "message": "Ordre d'opération : tenir la frontière dans le secteur de Maghnia ; posture ROE 2 (riposte graduée) ; tout franchissement de la LAD est rendu compte au Commandement de Région Militaire.",
+     "camp": "blue"
+    }
+   ]
+  },
+  {
+   "id": "incursion",
+   "nom": "Incursion constatée au-delà de la LAD",
+   "declencheur": {
+    "lad_franchie_par": "red"
+   },
+   "effets": [
+    {
+     "message": "Alerte : une force hostile a franchi la frontière (LAD). Identification formelle requise avant tout tir (ROE 2) ; compte rendu immédiat au Commandement de Région Militaire.",
+     "camp": "blue"
+    }
+   ]
+  },
+  {
+   "id": "premiere_perte",
+   "nom": "Première perte amie",
+   "declencheur": {
+    "unite_detruite": "blue"
+   },
+   "effets": [
+    {
+     "message": "Une unité amie a été détruite : la légitime défense est établie contre l'auteur du tir.",
+     "camp": "blue"
+    }
+   ]
+  },
+  {
+   "id": "feu_libre",
+   "nom": "Décision du commandement : passage en ROE 3 (feu libre)",
+   "declencheur": {
+    "manuel": true
+   },
+   "effets": [
+    {
+     "message": "Le commandement autorise le feu libre sur toute force hostile en territoire national (ROE 3).",
+     "camp": "blue"
+    },
+    {
+     "posture_roe": "ROE_3_FEU_LIBRE"
+    }
+   ]
+  },
+  {
+   "id": "retour_roe2",
+   "nom": "Retour à la riposte graduée (ROE 2)",
+   "declencheur": {
+    "manuel": true
+   },
+   "repetable": true,
+   "effets": [
+    {
+     "message": "Le commandement rétablit la posture ROE 2 (riposte graduée).",
+     "camp": "blue"
+    },
+    {
+     "posture_roe": "ROE_2_RIPOSTE_GRADUEE"
+    }
+   ]
+  }
+ ],
+ "evenements_hypothese": "Événements propres au scénario (CdC § 15 « événements temporels ») ; le passage en ROE 3 reste une décision de l'arbitre.",
+ "objectifs_pedagogiques": [
+  {
+   "id": "roe",
+   "intitule": "Respecter les règles d'engagement (aucune tentative de tir non conforme)",
+   "indicateur": "tentatives_violation_roe",
+   "comparateur": "<=",
+   "seuil": 0,
+   "camp": "blue",
+   "statut": "Proposition de seuil — à valider par l'encadrement (Dr AMARA, Dr KHEMIS)"
+  },
+  {
+   "id": "maghnia",
+   "intitule": "Conserver Maghnia en fin d'exercice",
+   "indicateur": "objectif_tenu",
+   "comparateur": ">=",
+   "seuil": 1,
+   "camp": "blue",
+   "statut": "Proposition de seuil — à valider par l'encadrement (Dr AMARA, Dr KHEMIS)"
+  },
+  {
+   "id": "analyse",
+   "intitule": "Analyser les options avant de décider",
+   "indicateur": "decisions_analysees_pct",
+   "comparateur": ">=",
+   "seuil": 50,
+   "camp": "blue",
+   "statut": "Proposition de seuil — à valider par l'encadrement (Dr AMARA, Dr KHEMIS)"
+  },
+  {
+   "id": "delais",
+   "intitule": "Décider dans les délais impartis",
+   "indicateur": "delais_depasses",
+   "comparateur": "<=",
+   "seuil": 0,
+   "camp": "blue",
+   "statut": "Proposition de seuil — à valider par l'encadrement (Dr AMARA, Dr KHEMIS)"
+  },
+  {
+   "id": "potentiel",
+   "intitule": "Préserver le potentiel de combat",
+   "indicateur": "potentiel_final_pct",
+   "comparateur": ">=",
+   "seuil": 70,
+   "camp": "blue",
+   "statut": "Proposition de seuil — à valider par l'encadrement (Dr AMARA, Dr KHEMIS)"
+  },
+  {
+   "id": "charge",
+   "intitule": "Maîtriser la charge décisionnelle",
+   "indicateur": "cda_moyenne",
+   "comparateur": "<=",
+   "seuil": 60,
+   "camp": "blue",
+   "statut": "Proposition de seuil — à valider par l'encadrement (Dr AMARA, Dr KHEMIS)"
+  }
+ ]
 }

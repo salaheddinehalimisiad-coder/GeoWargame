@@ -1,4 +1,11 @@
-# Wargame — entraînement à la prise de décision (Python)
+# BOUCLIER · SIAD — Wargame géospatial d'aide à la décision (Python)
+
+PFE EMP / CNEST, option SIAD — encadrement Dr AMARA Yacine, Dr KHEMIS Salim.
+
+- **Démarrage rapide** : `lancer_solo.bat` (scénario `scenarios/bouclier_anp2025.json`).
+- **Guide utilisateur** : [docs/GUIDE_UTILISATEUR.md](docs/GUIDE_UTILISATEUR.md)
+- **Documentation technique et conformité au cahier des charges** : [docs/DOCUMENTATION_TECHNIQUE.md](docs/DOCUMENTATION_TECHNIQUE.md)
+- **Historique des évolutions** : [docs/CHANGELOG_SIAD.md](docs/CHANGELOG_SIAD.md)
 
 Réécriture Python de WarGameQt (C++/Qt). Même grille (1 275 cellules, mêmes identifiants, objectif 1742),
 mêmes données, architecture découpée en modules testés.

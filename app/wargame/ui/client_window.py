@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 from PySide6.QtCore import QPoint, Qt, Signal
 from PySide6.QtGui import QAction, QColor, QKeySequence
-from PySide6.QtWidgets import (QDockWidget, QHBoxLayout, QHeaderView, QLabel, QListWidget,
+from PySide6.QtWidgets import (QDockWidget, QHeaderView, QLabel, QListWidget,
                                QListWidgetItem, QMainWindow, QMessageBox, QPushButton, QTableWidget,
                                QTableWidgetItem, QToolBar, QVBoxLayout, QWidget)
 
@@ -24,7 +24,7 @@ from wargame.ui import style
 from wargame.ui.carte_view import CarteView
 from wargame.ui.cible_dialog import SubsystemTargetDialog
 from wargame.ui.hex_hud import HexHud
-from wargame.ui.widgets import Panneau, colonne, jauge
+from wargame.ui.widgets import Panneau, jauge
 
 NOMS_CAMP = {"blue": "Bleu", "red": "Rouge"}
 
@@ -33,6 +33,7 @@ class ClientWindow(QMainWindow):
     """Poste de commandement réseau (Bleu ou Rouge) : carte + ordres transmis à l'Arbitre."""
 
     etat_recu = Signal(dict)          # relais thread-safe : le thread réseau émet, le thread Qt affiche
+    message_recu = Signal(dict)       # ordres_refuses / orders_ack / erreur
 
     def __init__(self, carte_path: Path, host: str, port: int, role: str):
         super().__init__()
@@ -44,6 +45,10 @@ class ClientWindow(QMainWindow):
         self.unite_sel: str | None = None
         self.dernier_etat: dict | None = None
         self.ordres_en_cours: dict[str, Ordre] = {}
+        self._unites: dict = {}
+        self._tour_affiche: int | None = None
+        self._fin_annoncee = False
+        self._lad_affichee: list[int] | None = None
 
         self.view = CarteView(self)
         self.setCentralWidget(self.view)
@@ -57,6 +62,7 @@ class ClientWindow(QMainWindow):
         self._panneau_details()
         self._menus()
         self.etat_recu.connect(self._afficher_etat, Qt.QueuedConnection)
+        self.message_recu.connect(self._traiter_message, Qt.QueuedConnection)
 
         self.client = ClientCommandant(host, port, role)
         ok, erreur = self.client.connecter()
@@ -68,6 +74,7 @@ class ClientWindow(QMainWindow):
             self.statut.setText(f"● Connecté à l'Arbitre ({host}:{port})")
             self.statut.setObjectName("pastille_ok")
             self.client.sur_etat = lambda msg: self.etat_recu.emit(msg)
+            self.client.sur_message = lambda msg: self.message_recu.emit(msg)
             self.client.sur_deconnexion = lambda: self.etat_recu.emit({"type": "deconnecte"})
         self.statut.style().unpolish(self.statut)
         self.statut.style().polish(self.statut)
@@ -79,7 +86,9 @@ class ClientWindow(QMainWindow):
         self.addToolBar(tb)
         self.horloge = QLabel("—", objectName="horloge")
         self.statut = QLabel(f"● Connexion à {host}:{port}…", objectName="pastille_attente")
-        for w in (self.horloge, self.statut):
+        self.roe = QLabel("", objectName="pastille_attente")
+        self.roe.setToolTip("Posture des règles d'engagement fixée par l'Arbitre (doctrine du scénario)")
+        for w in (self.horloge, self.statut, self.roe):
             tb.addWidget(w)
         tb.addSeparator()
         espace = QWidget()
@@ -138,7 +147,17 @@ class ClientWindow(QMainWindow):
         self.dernier_etat = msg
         self.horloge.setText(f"TOUR {msg['tour']:02d}/{msg['tour_max']:02d}   ·   {msg['heure']}")
         en_attente = msg.get("en_attente_ordres", False)
-        if en_attente:
+        roe = msg.get("roe") or {}
+        self.roe.setText(f"ROE : {roe['libelle']}" if roe.get("soumis") else "")
+        self.roe.setVisible(bool(roe.get("soumis")))
+        if roe.get("lad", []) != self._lad_affichee:
+            self._lad_affichee = list(roe.get("lad", []))
+            self.view.set_lad(self._lad_affichee)
+        nouveau_tour = msg["tour"] != self._tour_affiche
+        self._tour_affiche = msg["tour"]
+        if en_attente and not nouveau_tour:
+            pass                     # simple rafraîchissement (action d'arbitrage) : ordres préparés conservés
+        elif en_attente:
             self.ordres_en_cours.clear()
             self.statut.setText("En attente de vos ordres")
             self.statut.setObjectName("pastille_ok")
@@ -174,9 +193,44 @@ class ClientWindow(QMainWindow):
         self.journal.scrollToBottom()
         if self.unite_sel:
             self._maj_unite()
-        if msg.get("termine"):
+        if msg.get("termine") and not self._fin_annoncee:
+            self._fin_annoncee = True
+            self.bouton_valider.setEnabled(False)
             QMessageBox.information(self, "Partie terminée", "La partie est terminée : consultez le débriefing "
                                     "sur le poste Arbitre.")
+
+    def _traiter_message(self, msg: dict) -> None:
+        """Réponses de l'Arbitre aux ordres transmis : refus ROE, alerte ROE 2, accusé, erreur."""
+        t = msg.get("type")
+        if t == "orders_ack":
+            self.statut.setText("Ordres acceptés — en attente de l'adversaire / résolution…")
+            return
+        if t == "erreur":
+            self.statusBar().showMessage(f"Arbitre : {msg.get('message', '')}", 10000)
+            self.journal.addItem(f"⚠ {msg.get('message', '')}")
+            return
+        if t != "ordres_refuses":
+            return
+        for r in msg.get("refus", []):
+            uid = r.get("unite_id")
+            nom = self._unites.get(uid, {}).get("nom", uid)
+            o = self.ordres_en_cours.get(uid)
+            if r.get("requiert_autorisation") and o is not None:
+                rep = QMessageBox.question(
+                    self, "Confirmation — Commandement de Région Militaire",
+                    f"{nom} : {r.get('message', '')}\n\nLe Commandement de Région Militaire confirme-t-il "
+                    "l'engagement ?", QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+                if rep == QMessageBox.Yes:
+                    o.autorisation_commandement = True
+                    self.journal.addItem(f"✔ {nom} : tir autorisé par le Commandement de Région Militaire")
+                    continue
+            self.ordres_en_cours.pop(uid, None)
+            self.journal.addItem(f"⛔ {nom} : ordre de tir refusé — {r.get('message', '')}")
+        self.journal.scrollToBottom()
+        if msg.get("en_attente"):
+            # l'Arbitre attend la retransmission des ordres après la décision du Commandement
+            self.client.envoyer_ordres(list(self.ordres_en_cours.values()))
+        self._maj_unite()
 
     # ---------------------------------------------------------------- interaction
     def _choisir_unite(self, uid: str) -> None:

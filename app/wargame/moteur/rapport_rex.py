@@ -16,7 +16,7 @@ from wargame.moteur.journal import TypeEvt
 
 COULEURS = {"blue": "#1d4ed8", "red": "#b91c1c"}
 NOMS = {"blue": "Bleu", "red": "Rouge", None: "Système"}
-TYPES_CLES = (TypeEvt.ORDRE, TypeEvt.DECISION, TypeEvt.ENGAGEMENT, TypeEvt.PERTE)
+TYPES_CLES = (TypeEvt.ORDRE, TypeEvt.DECISION, TypeEvt.EVENEMENT, TypeEvt.ENGAGEMENT, TypeEvt.PERTE)
 
 
 def _e(x) -> str:
@@ -60,7 +60,7 @@ def _chronologie(partie, max_lignes: int = 400) -> list:
 
 
 def generer_rapport_rex(partie, chemin_fichier_html, nom_scenario: str | None = None,
-                        date: datetime | None = None) -> Path:
+                        date: datetime | None = None, objectifs_pedagogiques: list | None = None) -> Path:
     """Écrit le rapport REX HTML et renvoie son chemin."""
     chemin = Path(chemin_fichier_html)
     date = date or datetime.now()
@@ -118,6 +118,14 @@ def generer_rapport_rex(partie, chemin_fichier_html, nom_scenario: str | None = 
     issue = (f"Victoire {NOMS.get(vainqueur, vainqueur)} (tenue d'objectif)" if vainqueur else
              "Partie terminée" if partie.terminee() else "Partie en cours")
     w, sat = parametres_cda(partie)
+    from wargame.moteur.pedagogie import analyser_ecarts, taux_atteinte
+    objs = objectifs_pedagogiques if objectifs_pedagogiques is not None else getattr(partie, 'objectifs_pedagogiques', [])
+    ecarts = analyser_ecarts(partie, objs) if objs else []
+    peda_rows = ''.join(
+        f"<tr><td>{'✔' if r['atteint'] else '✘'}</td><td>{_e(r['intitule'])}<br><span class='note'>{_e(r['definition'])}</span></td>"
+        f"<td>{r['valeur']:g}{_e(r['unite'])}</td><td>{_e(r['comparateur'])} {r['seuil']:g}{_e(r['unite'])}</td>"
+        f"<td style='color:{'#047857' if r['atteint'] else '#b91c1c'}'><b>{r['ecart']:+g}</b></td>"
+        f"<td class='note'>{_e(r['statut'])}</td></tr>" for r in ecarts)
     dec_rows = []
     for d in liste_decisions(partie):
         opts = ", ".join(f"{o.get('libelle', o.get('code'))}" + (f" ({o['score']:.0f})" if o.get('score') is not None else "")
@@ -165,6 +173,7 @@ footer {{ margin-top:30px; border-top:1px solid var(--line); padding-top:8px; fo
 <div><b>Horloge finale</b><span>{_e(partie.heure)}</span></div>
 <div><b>Issue</b><span>{_e(issue)}</span></div>
 <div><b>Événements journalisés</b><span>{len(partie.journal.evenements)}</span></div>
+<div><b>Intégrité du scénario (SHA-256)</b><span style="font-size:10px">{_e(next((e.donnees['empreinte_sha256'] for e in partie.journal.evenements if 'empreinte_sha256' in e.donnees), '—'))}</span></div>
 </section>
 
 <h2>1. Bilan des pertes et de l'activité</h2>
@@ -187,12 +196,16 @@ simulation, non clinique (CdC § 9.1).</p>
 <table><thead><tr><th>Camp</th><th>Tour</th>{''.join(f'<th>{LIBELLES_CDA[k]}</th>' for k in COMPOSANTES_CDA)}<th>CDA</th></tr></thead>
 <tbody>{''.join(cda_rows)}</tbody></table></details>
 
-<h2>4. Décisions principales (CdC § 9)</h2>
+<h2>4. Analyse des écarts par rapport aux objectifs pédagogiques (CdC § 14)</h2>
+{f'''<p class="note">Objectifs atteints : <b>{taux_atteinte(ecarts):.0f} %</b> ({sum(r["atteint"] for r in ecarts)}/{len(ecarts)}). Chaque valeur est mesurée sur les traces de la session.</p>
+<table><thead><tr><th></th><th>Objectif</th><th>Mesuré</th><th>Attendu</th><th>Écart</th><th>Statut du seuil</th></tr></thead><tbody>{peda_rows}</tbody></table>''' if ecarts else '<p class="note">Aucun objectif pédagogique défini dans ce scénario.</p>'}
+
+<h2>5. Décisions principales (CdC § 9)</h2>
 <table><thead><tr><th>Tour</th><th>Camp</th><th>Acteur</th><th>Début → validation</th><th>Situation perçue</th>
 <th>Options envisagées (score)</th><th>Option retenue</th><th>Résultat observé</th></tr></thead>
 <tbody>{''.join(dec_rows) or '<tr><td colspan="8" class="note">Aucune décision validée au cours de la session.</td></tr>'}</tbody></table>
 
-<h2>5. Chronologie des événements clés</h2>
+<h2>6. Chronologie des événements clés</h2>
 <table><thead><tr><th>Tour</th><th>Phase</th><th>Camp</th><th>Type</th><th>Événement</th></tr></thead>
 <tbody>{''.join(chrono) or '<tr><td colspan="5" class="note">Aucune décision enregistrée.</td></tr>'}</tbody></table>
 {f'<p class="note">… {tronques} événement(s) supplémentaire(s) non affiché(s) — voir l’export JSON du journal.</p>' if tronques else ''}

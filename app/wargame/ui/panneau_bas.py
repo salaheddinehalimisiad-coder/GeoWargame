@@ -39,6 +39,8 @@ def couleur_evenement(e) -> str:
         return ROUGE_DOUX
     if e.type == TypeEvt.DECISION:
         return VERT
+    if e.type == TypeEvt.EVENEMENT:
+        return AMBRE
     if e.type == TypeEvt.DETECTION:
         return AMBRE
     if e.type in (TypeEvt.MOUVEMENT, TypeEvt.ORDRE):

@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Sorties générées (on conserve la carte hexagonale, nécessaire à l'application et aux tests)
+output/*
+!output/carte_wargame.gpkg
+
+# Sécurité locale : empreinte du mot de passe arbitre (CdC § 20) — jamais versionnée
+config/
+
+# Journaux locaux
+*.log
+*_log.txt
+*.jsonl
+
+# Sauvegardes
+*.avant_reparation

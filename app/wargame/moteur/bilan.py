@@ -26,6 +26,7 @@ from collections import Counter, defaultdict
 from wargame.moteur.journal import TypeEvt
 from wargame.moteur.partie import Partie
 from wargame.moteur.unites import Camp
+from wargame.moteur.synthese import capacite_observation_pct, mobilite_relative_pct
 
 COMPOSANTES_CDA = ("evenements", "informations", "incertitude", "options", "temps")
 LIBELLES_CDA = {"evenements": "Événements simultanés", "informations": "Volume d'informations",
@@ -142,6 +143,11 @@ def indicateurs(p: Partie) -> dict:
             "detections": sum(1 for e in j if e.type == TypeEvt.DETECTION and e.camp == camp),
             "engagements": sum(1 for e in j if e.type == TypeEvt.ENGAGEMENT and e.camp == camp),
             "objectifs_tenus": sum(v for h, v in p.objectifs.items() if p.controle_objectifs()[h] == camp),
+            # CdC § 10 : disponibilité relative, capacité d'observation, mobilité relative
+            "disponibilite_pct": round(100 * sum(1 for u in unites if u.stats.get("Santé", 100) > 0)
+                                       / max(1, len(unites)), 1),
+            "observation_pct": capacite_observation_pct(p, camp),
+            "mobilite_pct": mobilite_relative_pct(p, camp),
             # Charge Décisionnelle Abstraite (§ 9.1) : moyenne, pic et courbe par tour
             "cda": round(sum(s["cda"] for s in serie) / len(serie), 1) if serie else 0.0,
             "cda_max": max((s["cda"] for s in serie), default=0.0),

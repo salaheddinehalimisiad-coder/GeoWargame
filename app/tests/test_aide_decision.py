@@ -6,7 +6,7 @@ from wargame.moteur.aide_decision import (evaluer_options_deplacement, evaluer_p
 from wargame.moteur.bilan import POIDS_CDA, cda, indicateurs, rapport_de_force, serie_cda
 from wargame.moteur.deplacement import calculer_carte_menace
 from wargame.moteur.partie import Ordre
-from wargame.moteur.unites import Camp, Unite
+from wargame.moteur.unites import Camp
 from wargame.sig.hexgrid import Axial
 
 

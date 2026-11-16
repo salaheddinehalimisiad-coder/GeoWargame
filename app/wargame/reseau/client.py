@@ -31,6 +31,7 @@ class ClientCommandant:
         self._thread: threading.Thread | None = None
         # rappels optionnels (branchés par l'IHM cliente)
         self.sur_etat: Callable[[dict], None] | None = None
+        self.sur_message: Callable[[dict], None] | None = None     # ordres_refuses, orders_ack, erreur
         self.sur_deconnexion: Callable[[], None] | None = None
 
     def connecter(self, timeout: float = 5.0) -> tuple[bool, str]:
@@ -71,6 +72,8 @@ class ClientCommandant:
                         self.dernier_etat = msg
                     if self.sur_etat:
                         self.sur_etat(msg)
+                elif self.sur_message:
+                    self.sur_message(msg)
         except (OSError, ValueError):
             pass
         finally:
@@ -87,6 +90,12 @@ class ClientCommandant:
         self.connecte = False
         try:
             if self._sock:
+                # shutdown réveille le thread d'écoute bloqué en lecture (fermer le fichier tampon depuis
+                # ce thread-ci attendrait le verrou qu'il détient : interblocage)
+                try:
+                    self._sock.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
                 self._sock.close()
         except OSError:
             pass

@@ -7,7 +7,7 @@ import pytest
 from tests.test_partie import nouvelle
 from wargame.moteur import synthese
 from wargame.moteur.partie import Ordre
-from wargame.moteur.roe import LigneArretDefinie, PostureROE, ViolationROE
+from wargame.moteur.roe import PostureROE, ViolationROE
 from wargame.moteur.unites import Camp
 from wargame.moteur.visibilite import Contact
 from wargame.sig.hexgrid import Axial

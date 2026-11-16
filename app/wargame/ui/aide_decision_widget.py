@@ -141,6 +141,9 @@ class AideDecisionWidget(QWidget):
                         x.widget().setParent(None)
 
     def definir_mission(self, objectif: str, posture: str = "") -> None:
+        self.mission.setToolTip(objectif)
+        if len(objectif) > 170:                       # texte complet en info-bulle
+            objectif = objectif[:170].rsplit(" ", 1)[0] + " …"
         self.mission_txt.setText(f"<b>Objectif stratégique</b><br><span style='color:{style.MUTED}'>{objectif}</span>"
                                  + (f"<br><span style='color:{style.OR_TACTIQUE}; font-size:11px'>Posture : {posture}</span>"
                                     if posture else ""))

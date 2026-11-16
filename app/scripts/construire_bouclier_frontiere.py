@@ -45,7 +45,6 @@ PROFONDEUR = {"tank": 2, "mech_infantry": 1, "infantry": 1, "artillery": 5, "def
 def main() -> None:
     carte = Carte.load(OUTPUT_DIR / "carte_wargame.gpkg")
     g = Graphe(carte.hex, carte.edges)
-    hexs = carte.hex.set_index("id")
     crs = carte.hex.crs
 
     zones = gpd.read_file(OSM / "gis_osm_adminareas_a_free_1.shp", bbox=(-3.6, 34.0, 0.2, 35.4))

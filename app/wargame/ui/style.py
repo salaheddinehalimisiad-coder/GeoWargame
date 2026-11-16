@@ -166,12 +166,16 @@ QToolBar#situation {{ background:{SURFACE}; border-bottom:1px solid {SEPARATEUR}
 QLabel#embleme {{ color:{OR_TACTIQUE}; font-size:26px; padding:0 4px; }}
 QLabel#titre_app {{ color:#ffffff; padding-right:14px; }}
 QToolButton#nav {{ background:transparent; border:none; border-bottom:2px solid transparent; color:#94a3b8;
-    padding:9px 10px; font-size:13px; }}
+    padding:9px 8px; font-size:13px; }}
 QToolButton#nav:hover {{ color:#ffffff; background:{ONGLET_ACTIF}; }}
 QToolButton#nav:checked {{ color:#ffffff; background:{ONGLET_ACTIF}; border-bottom:2px solid {BLEU_AMI}; font-weight:bold; }}
 QLabel#statut_sim {{ color:{VERT_RADAR}; font-family:{MONO}; font-size:12px; padding:0 8px; }}
 QLabel#statut_sim[termine="true"] {{ color:{OR_TACTIQUE}; }}
 QLabel#horloge_reelle {{ color:{INK}; font-family:{MONO}; font-size:13px; padding-left:8px; }}
+QLabel#delai {{ color:{OR_TACTIQUE}; font-family:{MONO}; font-size:14px; font-weight:bold; padding:0 8px; }}
+QLabel#delai[urgent="true"] {{ color:{ROUGE_HOSTILE}; }}
+QToolButton#btn_auto {{ background:{SURFACE_2}; border:1px solid {LINE_FORTE}; border-radius:4px; padding:5px 10px; color:{INK}; }}
+QToolButton#btn_auto:checked {{ background:{OR_TACTIQUE}; color:#111; border-color:{OR_TACTIQUE}; font-weight:bold; }}
 QLabel#etiquette {{ color:{DIM}; font-size:10px; font-weight:bold; letter-spacing:1px; }}
 /* ---- cartes du tableau de bord ---- */
 QFrame#tb_carte {{ background:{SURFACE}; border:1px solid {SEPARATEUR}; border-radius:6px; }}

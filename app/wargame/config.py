@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 APP_DIR = Path(__file__).resolve().parents[1]          # .../Waregame/app
@@ -11,6 +11,7 @@ DATA_DIR = PROJECT_DIR / "data"
 PROCESSED_DIR = DATA_DIR / "processed"
 OUTPUT_DIR = APP_DIR / "output"
 SCENARIO_DIR = APP_DIR / "scenarios"
+CONFIG_DIR = APP_DIR / "config"          # sécurité locale (non versionnée)
 
 CRS_UTM = "EPSG:32630"   # WGS84 / UTM 30N, celui de toutes les données traitées
 

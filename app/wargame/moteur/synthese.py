@@ -35,6 +35,23 @@ def _vpc_initial(u) -> float:
     return float(combat.POTENTIEL.get(u.type, 40))
 
 
+def capacite_observation_pct(partie, camp: str) -> float:
+    """Capacité d'observation (CdC § 10) : part de la zone de jeu vue par les capteurs du camp au dernier
+    passage en phase capteurs (%)."""
+    etat = next((e for c, e in partie.percu.items() if c.value == camp), None)
+    total = len(partie.graphe.cells) or 1
+    return round(100.0 * len(etat.cellules_vues) / total, 1) if etat else 0.0
+
+
+def mobilite_relative_pct(partie, camp: str) -> float:
+    """Mobilité relative (CdC § 10) : points de mouvement réellement disponibles (carburant, chenilles)
+    rapportés aux points nominaux, moyenne sur les unités actives (%)."""
+    us = [u for u in partie.vivantes() if u.camp.value == camp and u.points_mouvement > 0]
+    if not us:
+        return 0.0
+    return round(100.0 * sum(u.points_mouvement_effectifs / u.points_mouvement for u in us) / len(us), 1)
+
+
 def synthese_forces(partie, camp: str, vue_camp: str | None = None) -> dict:
     """Situation d'un camp telle que la voit `vue_camp`."""
     unites = [u for u in partie.unites.values() if u.camp.value == camp]
@@ -45,7 +62,8 @@ def synthese_forces(partie, camp: str, vue_camp: str | None = None) -> dict:
         detectees = [u for u in vivantes if u.id in contacts]
         return {"camp": camp, "nom": NOMS_CAMP[camp], "estime": True, "contacts": len(detectees),
                 "vpc": round(sum(_vpc(u) for u in detectees), 1), "vpc_initial": None, "potentiel_pct": None,
-                "unites_vivantes": None, "unites_total": None, "categories": {}, "logistique_pct": None}
+                "unites_vivantes": None, "unites_total": None, "categories": {}, "logistique_pct": None,
+                "observation_pct": None, "mobilite_pct": None, "disponibilite_pct": None}
     cats = {}
     for cle, libelle, _types in CATEGORIES:
         membres = [u for u in unites if CATEGORIE_DE.get(u.type, "appui") == cle]
@@ -63,7 +81,9 @@ def synthese_forces(partie, camp: str, vue_camp: str | None = None) -> dict:
     return {"camp": camp, "nom": NOMS_CAMP[camp], "estime": False, "contacts": None,
             "vpc": round(vpc, 1), "vpc_initial": round(vpc0, 1), "potentiel_pct": round(100 * pot / vpc0, 1),
             "unites_vivantes": len(vivantes), "unites_total": len(unites), "categories": cats,
-            "logistique_pct": round(logi, 1)}
+            "logistique_pct": round(logi, 1),
+            "observation_pct": capacite_observation_pct(partie, camp), "mobilite_pct": mobilite_relative_pct(partie, camp),
+            "disponibilite_pct": round(100 * len(vivantes) / len(unites), 1) if unites else 0.0}
 
 
 def serie_potentiel(partie, vue_camp: str | None = None) -> dict[str, list[tuple[int, float]]]:
@@ -118,7 +138,7 @@ def _niveau(e) -> str:
         return "critique"
     if "ROE" in m and ("refusé" in m or "Alerte" in m):
         return "critique"
-    if e.type in (TypeEvt.DETECTION, TypeEvt.ENGAGEMENT) or "ROE" in m or "Overwatch" in m:
+    if e.type in (TypeEvt.DETECTION, TypeEvt.ENGAGEMENT, TypeEvt.EVENEMENT) or "ROE" in m or "Overwatch" in m:
         return "alerte"
     if e.type == TypeEvt.DECISION or "Ravitaillement" in m or "tenu" in m:
         return "succes"

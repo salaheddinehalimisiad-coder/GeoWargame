@@ -137,6 +137,10 @@ class Contact:
     hex_estime: int
     tour_observation: int
     precision_cellules: int     # 0 = position exacte
+    # CdC § 6 : une observation comprend aussi une source et un niveau de confiance
+    source: str | None = None           # identifiant de l'unité dont le capteur a produit l'observation
+    capteur: str | None = None          # famille de capteur (defaut, observation, radar, ew, uav)
+    confiance: float | None = None      # confiance de l'observation (%) = probabilité de détection du capteur
 
 
 @dataclass
@@ -225,8 +229,11 @@ def mettre_a_jour(etat: EtatPercu, terrain: Terrain, unites: list[Unite], tour: 
     for hid in etat.cellules_vues:
         etat.dernier_vu[hid] = tour
     for e in ennemis:
-        p = max((terrain.proba_detection(a.hex_id, e.hex_id, capteur_de(a, brouille=brouillage_ami[a.id], tour=tour))
-                 for a in amis), default=0.0)
+        meilleur, p = None, 0.0
+        for a in amis:
+            pa = terrain.proba_detection(a.hex_id, e.hex_id, capteur_de(a, brouille=brouillage_ami[a.id], tour=tour))
+            if pa > p:
+                meilleur, p = a, pa
         if p > 0 and rng.random() < p:
             precision = 0 if p > 0.6 else 1
             hx = e.hex_id
@@ -235,7 +242,9 @@ def mettre_a_jour(etat: EtatPercu, terrain: Terrain, unites: list[Unite], tour: 
                 choix = [terrain.id_by_qr[(q + dq, r + dr)] for dq, dr in
                          ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1), (1, -1), (-1, 1)) if (q + dq, r + dr) in terrain.id_by_qr]
                 hx = rng.choice(choix)
-            etat.contacts[e.id] = Contact(e.id, hx, tour, precision)
+            etat.contacts[e.id] = Contact(e.id, hx, tour, precision, source=meilleur.id,
+                                          capteur=TYPE_CAPTEUR.get(meilleur.type, "defaut"),
+                                          confiance=round(100.0 * p, 1))
     for uid in [k for k, c in etat.contacts.items() if tour - c.tour_observation > oubli_tours]:
         del etat.contacts[uid]           # une piste trop ancienne est abandonnée
     return etat

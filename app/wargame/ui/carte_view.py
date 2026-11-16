@@ -231,7 +231,10 @@ class CarteView(QGraphicsView):
                 continue
             self._add_unit(u.camp.value, u.type, u.nom, u.hex_id, 1.0, u.id)
         for c in contacts.values():
-            self._add_unit("red_est", "inconnu", f"Contact estimé (±{c.precision_cellules} cellule)", c.hex_estime, 0.55, None)
+            conf = getattr(c, "confiance", None)
+            info = (f"Contact estimé (±{c.precision_cellules} cellule) · observé au tour {c.tour_observation}"
+                    + (f" · confiance {conf:.0f} % · capteur {getattr(c, 'capteur', '?')}" if conf is not None else ""))
+            self._add_unit("red_est", "inconnu", info, c.hex_estime, 0.55, None)
 
     def _add_unit(self, side, kind, name, hex_id, opacity, uid):
         it = self.items_by_id.get(int(hex_id))
@@ -340,7 +343,6 @@ class CarteView(QGraphicsView):
             # La scène a y = -y_UTM, donc 0° (Nord) = angle -90° dans QGraphics (axe x vers l'Est).
             angle_scene_centre = -(az_deg - 90.0)   # degrés, sens trigonométrique
             angle_debut  = angle_scene_centre - ouv_deg / 2.0
-            angle_fin    = angle_scene_centre + ouv_deg / 2.0
 
             path = QPainterPath(centre)
             path.arcTo(

@@ -32,7 +32,7 @@ from shapely.geometry import LineString
 
 from wargame.config import (CRS_UTM, DEFAULT_TERRAIN, OUTPUT_DIR, TERRAIN_COST, GridParams,
                             Sources)
-from wargame.sig.hexgrid import AXIAL_DIRECTIONS, Axial, assign_ids, iter_cells, polygon_utm
+from wargame.sig.hexgrid import AXIAL_DIRECTIONS, assign_ids, iter_cells, polygon_utm
 
 log = logging.getLogger("wargame.pipeline")
 CACHE = OUTPUT_DIR / "cache"

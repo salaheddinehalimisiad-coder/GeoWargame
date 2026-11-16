@@ -5,6 +5,7 @@ import math
 import random
 from dataclasses import dataclass, field
 from enum import Enum
+from types import SimpleNamespace
 
 from wargame.moteur import combat
 from wargame.moteur.deplacement import Graphe
@@ -13,6 +14,9 @@ from wargame.moteur.roe import (LIBELLES_ROE, TYPES_TIR, LigneArretDefinie, Post
                                 evaluer_roe)
 from wargame.moteur.unites import Camp, Unite
 from wargame.moteur.visibilite import EtatPercu, Terrain, mettre_a_jour
+
+
+TYPES_ORDRE = ("mouvement", "attaque", "tir_cible", "veille", "overwatch")
 
 
 class Phase(str, Enum):
@@ -70,11 +74,14 @@ class Partie:
     camp_roe: Camp | None = None
     lad: LigneArretDefinie | None = None                            # Ligne d'Arrêt Définie (frontière)
     parametres_cda: dict = field(default_factory=dict)              # CdC § 9.1 : poids / saturations
+    heure_debut_min: int = 0                                        # CdC § 8 : horloge configurable (minutes)
+    evenements_scenario: list = field(default_factory=list)         # CdC § 8, § 15 : événements du scénario
 
     def __post_init__(self):
         self.rng = random.Random(self.graine)
         self.terrain = Terrain(self.graphe.cells)
         self.percu = {c: EtatPercu(c) for c in Camp}
+        self._tirs_combines: set[str] = set()       # unités ayant participé à un tir combiné ce tour
         self._log(TypeEvt.SYSTEME, None, f"Début de partie : {len(self.unites)} unités.")
         self._instantane()
 
@@ -92,7 +99,7 @@ class Partie:
     # -------------------------------------------------------------- outils
     @property
     def heure(self) -> str:
-        m = (self.tour - 1) * self.minutes_par_tour
+        m = self.heure_debut_min + (self.tour - 1) * self.minutes_par_tour
         return f"J+{m // 1440} {m % 1440 // 60:02d}h{m % 60:02d}"
 
     def _log(self, t: TypeEvt, camp, msg: str, **d):
@@ -108,7 +115,17 @@ class Partie:
     def donner_ordre(self, o: Ordre) -> None:
         if self.phase != Phase.ORDRES:
             raise RuntimeError("Les ordres se donnent pendant la phase « ordres ».")
-        u = self.unites[o.unite_id]
+        u = self.unites.get(o.unite_id)
+        if u is None:
+            raise RuntimeError(f"Unité inconnue : {o.unite_id}")
+        if u.stats.get("Santé", 100) <= 0:
+            raise RuntimeError(f"{u.nom} est détruite : aucun ordre possible.")
+        if self.terminee():
+            raise RuntimeError("La partie est terminée.")
+        if o.type not in TYPES_ORDRE:
+            raise RuntimeError(f"Type d'ordre inconnu : {o.type}")
+        if o.type not in ("veille", "overwatch") and (o.cible_hex is None or o.cible_hex not in self.graphe.cells):
+            raise RuntimeError(f"Cellule cible invalide : {o.cible_hex}")
         if o.type in TYPES_TIR:
             ev = evaluer_roe(self, u, o.cible_hex)
             if not ev.autorise and not (ev.requiert_autorisation and o.autorisation_commandement):
@@ -150,10 +167,47 @@ class Partie:
         ordre = list(Phase)
         self.phase = ordre[(ordre.index(self.phase) + 1) % len(ordre)]
         actions[ordre[ordre.index(self.phase) - 1]]()
+        self.evaluer_evenements()
         self._instantane()
         return self.phase
 
+    # -------------------------------------------------------------- événements du scénario (§ 8)
+    def evaluer_evenements(self) -> list:
+        """Déclenche les événements planifiés ou conditionnels dont la condition est satisfaite."""
+        from wargame.moteur.evenements import condition_satisfaite
+        declenches = []
+        for ev in self.evenements_scenario:
+            if ev.manuel or (ev.declenche_au_tour is not None and not ev.repetable):
+                continue
+            if ev.repetable and ev.declenche_au_tour == self.tour:
+                continue
+            if condition_satisfaite(self, ev):
+                self._appliquer_evenement(ev, cause="condition satisfaite" if "tour" not in ev.declencheur
+                                          else "déclenchement planifié")
+                declenches.append(ev)
+        return declenches
+
+    def declencher_evenement(self, ev_id: str) -> bool:
+        """Arbitre : déclenchement d'un événement externe (manuel) du scénario (§ 11)."""
+        ev = next((e for e in self.evenements_scenario if e.id == ev_id), None)
+        if ev is None or (ev.declenche_au_tour is not None and not ev.repetable):
+            return False
+        self._appliquer_evenement(ev, cause="événement externe (arbitre)")
+        return True
+
+    def _appliquer_evenement(self, ev, cause: str) -> None:
+        ev.declenche_au_tour = self.tour
+        self._log(TypeEvt.EVENEMENT, None, f"Événement : {ev.nom} ({cause})", evenement=ev.id, cause=cause,
+                  declencheur=dict(ev.declencheur))
+        for eff in ev.effets:
+            if "message" in eff:
+                self._log(TypeEvt.EVENEMENT, eff.get("camp"), eff["message"], evenement=ev.id)
+            if "posture_roe" in eff:
+                self.changer_posture_roe(PostureROE(eff["posture_roe"]))
+
     def jouer_tour(self) -> None:
+        if self.terminee():
+            return
         while True:
             if self.phase_suivante() == Phase.ORDRES:
                 return
@@ -166,9 +220,15 @@ class Partie:
                      and self.unites[uid].stats.get("Santé", 0) > 0
                      and self.unites[uid].stats.get("Munitions", 0) > 0]
 
-        for uid, o in self.ordres.items():
+        # WEGO : ordre de résolution des mouvements tiré au sort (graine de la partie), pour qu'aucun
+        # camp ne soit avantagé par l'ordre dans lequel les ordres ont été posés.
+        a_bouger = sorted(uid for uid, o in self.ordres.items() if o.type == "mouvement")
+        self.rng.shuffle(a_bouger)
+        deja_tire: set[tuple[str, str]] = set()      # (veilleur, cible) : un seul tir d'opportunité par tour
+        for uid in a_bouger:
+            o = self.ordres[uid]
             u = self.unites[uid]
-            if o.type != "mouvement" or u.stats.get("Santé", 0) <= 0:
+            if u.stats.get("Santé", 0) <= 0:
                 continue
             it = self._itineraire_ordre(u, o)
             if not it.trouve:
@@ -191,9 +251,20 @@ class Partie:
 
                 # Interception Overwatch : les unités adverses en veille déclenchent un tir d'opportunité
                 for v in veilleurs:
-                    if v.camp != u.camp and v.stats.get("Munitions", 0) > 0:
+                    if v.camp != u.camp and v.stats.get("Munitions", 0) > 0 and v.stats.get("Santé", 0) > 0 \
+                            and (v.id, u.id) not in deja_tire:
                         dist = self.terrain.distance(v.hex_id, hid)
                         if dist <= v.portee_tir and self.terrain.ligne_de_vue(v.hex_id, hid):
+                            # Doctrine : le tir d'opportunité reste soumis aux ROE (pas de dérogation
+                            # du Commandement possible pour un tir réflexe).
+                            ev = evaluer_roe(self, v, hid, cible=SimpleNamespace(id=u.id, hex_id=hid))
+                            if not ev.autorise:
+                                deja_tire.add((v.id, u.id))
+                                self._log(TypeEvt.SYSTEME, v.camp,
+                                          f"SIAD/ROE : tir d'opportunité de {v.nom} sur {hid} retenu — {ev.message}",
+                                          unite=v.id, hex=hid, roe_veille=ev.statut)
+                                continue
+                            deja_tire.add((v.id, u.id))
                             # Tir réflexe d'opportunité
                             res = combat.resoudre(combat.vpc(v.type, v.stats_effectifs()) * 0.7 * v.facteur_armement,
                                                   combat.vpc(u.type, u.stats_effectifs()),
@@ -226,6 +297,8 @@ class Partie:
                 else:
                     break
             u.hex_id = parcours[-1]
+            if u.stats.get("Santé", 0) <= 0:
+                continue                          # détruite en cours de manœuvre : ni arrivée, ni consommation
             # Consommation réaliste : prise en compte de la pente et des voies de communication
             conso_totale = 0.0
             for hid in parcours[1:]:
@@ -255,12 +328,21 @@ class Partie:
 
     def _capteurs(self):
         for camp, etat in self.percu.items():
-            avant = set(etat.contacts)
+            avant = {uid: c.precision_cellules for uid, c in etat.contacts.items()}
             mettre_a_jour(etat, self.terrain, self.vivantes(), self.tour, self.rng)
-            for uid in set(etat.contacts) - avant:
-                c = etat.contacts[uid]
-                self._log(TypeEvt.DETECTION, camp, f"Contact : unité adverse près de {c.hex_estime}",
-                          unite=uid, hex=c.hex_estime, precision=c.precision_cellules)
+            for uid, c in etat.contacts.items():
+                nouveau = uid not in avant
+                precise = not nouveau and c.tour_observation == self.tour and c.precision_cellules < avant[uid]
+                if not (nouveau or precise):
+                    continue
+                src = self.unites.get(c.source)
+                detail = (f" — confiance {c.confiance:.0f} %, source {src.nom} ({c.capteur})"
+                          if c.confiance is not None and src is not None else "")
+                self._log(TypeEvt.DETECTION, camp,
+                          (f"Contact : unité adverse près de {c.hex_estime}" if nouveau
+                           else f"Contact précisé : unité adverse en {c.hex_estime}") + detail,
+                          unite=uid, hex=c.hex_estime, precision=c.precision_cellules, source=c.source,
+                          capteur=c.capteur, confiance=c.confiance, persistant=not nouveau)
 
     PORTEE_ARTILLERIE = {"artillery": 6}       # portée en cellules (≈ 30 km pour des cellules de 5 km)
 
@@ -318,10 +400,12 @@ class Partie:
         return True
 
     def _combat(self):
+        """Combat WEGO : tous les tirs directs sont calculés sur l'état du début de phase, puis
+        appliqués ensemble — l'ordre de pose des ordres ne donne aucun avantage."""
+        tirs = []
         for uid, o in self.ordres.items():
             if o.type == "attaque" and self.unites[uid].type in self.PORTEE_ARTILLERIE \
                     and self.unites[uid].stats.get("Santé", 0) > 0:
-                self._tir_indirect(self.unites[uid], o)
                 continue
             att = self.unites[uid]
             cible = self.occupant(o.cible_hex)
@@ -343,6 +427,13 @@ class Partie:
             res = combat.resoudre(combat.vpc(att.type, att.stats_effectifs()) * att.facteur_armement,
                                   combat.vpc(cible.type, cible.stats_effectifs()) * cible.facteur_armement,
                                   self.graphe.cells[cible.hex_id], self.rng)
+            tirs.append((att, cible, o, res))
+        for uid, o in self.ordres.items():                    # feux indirects (artillerie)
+            if o.type == "attaque" and self.unites[uid].type in self.PORTEE_ARTILLERIE \
+                    and self.unites[uid].stats.get("Santé", 0) > 0:
+                self._tir_indirect(self.unites[uid], o)
+        detruites = {u.id for u in self.unites.values() if u.stats.get("Santé", 100) <= 0}
+        for att, cible, o, res in tirs:
             pertes_def = res.pertes_defenseur
             if o.cible_systeme:
                 self._tir_cible(att, cible, o.cible_systeme)
@@ -354,24 +445,62 @@ class Partie:
                       attaquant=att.id, defenseur=cible.id, rapport=res.rapport,
                       pertes_att=res.pertes_attaquant, pertes_def=pertes_def)
             for u in (att, cible):
-                if u.stats["Santé"] <= 0:
+                if u.stats["Santé"] <= 0 and u.id not in detruites:
+                    detruites.add(u.id)
                     self._log(TypeEvt.PERTE, u.camp, f"{u.nom} est détruite", unite=u.id)
 
-    def attaque_combinee(self, ids_attaquants: list[str], cible_id: str) -> tuple[bool, float]:
+    def attaque_combinee(self, ids_attaquants: list[str], cible_id: str,
+                         autorisation_commandement: bool = False) -> tuple[bool, float]:
         """Attaque combinée : plusieurs unités amies concentrent leur feu sur une même cible en une
         seule résolution immédiate, hors du cycle normal d'ordres/combat — porté de
         `CombinedAttackPanel`/`MainWindow::resolveCombinedAttack` (prototype C++, `D:\\WarGameQt`).
         Bonus de précision +15 %/unité supplémentaire, bonus de dégâts +10 %/unité supplémentaire,
         probabilité de base 65 % ; dégâts calculés avec la même formule que `_combat` (VPC combiné des
         attaquants vs VPC de la cible), pour rester dans le même barème que le combat ordinaire.
+        Contrôles (identiques à un tir ordinaire) : phase « ordres », cible identifiée par le camp
+        (brouillard de guerre), portée et ligne de vue de chaque tireur, règles d'engagement (lève
+        `ViolationROE` ; dérogation ROE 2 possible avec `autorisation_commandement`), un seul tir
+        combiné par unité et par tour.
         Retourne (touché, pertes en % de santé infligées)."""
+        if self.phase != Phase.ORDRES or self.terminee():
+            return False, 0.0
         attaquants = [self.unites[i] for i in ids_attaquants
                       if i in self.unites and self.unites[i].stats.get("Santé", 100) > 0
-                      and self.unites[i].stats.get("Munitions", 100) > 0]
+                      and self.unites[i].stats.get("Munitions", 100) > 0 and i not in self._tirs_combines]
         cible = self.unites.get(cible_id)
         if len(attaquants) < 2 or cible is None or cible.stats.get("Santé", 100) <= 0:
             return False, 0.0
         camp = attaquants[0].camp
+        attaquants = [a for a in attaquants if a.camp == camp]
+        if cible.camp == camp:
+            return False, 0.0
+        if cible.id not in self.percu[camp].contacts:
+            self._log(TypeEvt.ENGAGEMENT, camp, "Tir combiné annulé : cible non identifiée par nos capteurs",
+                      combinee=True, hex=cible.hex_id)
+            return False, 0.0
+        a_portee = []
+        for a in attaquants:
+            d = self.terrain.distance(a.hex_id, cible.hex_id)
+            if d <= a.portee_tir and d >= a.portee_tir_min and (d <= 1 or self.terrain.ligne_de_vue(a.hex_id, cible.hex_id)):
+                a_portee.append(a)
+        if len(a_portee) < 2:
+            self._log(TypeEvt.ENGAGEMENT, camp, f"Tir combiné annulé : moins de deux unités à portée et en vue "
+                      f"de {cible.hex_id}", combinee=True, hex=cible.hex_id)
+            return False, 0.0
+        attaquants = a_portee
+        for a in attaquants:
+            ev = evaluer_roe(self, a, cible.hex_id, cible=cible)
+            if ev.autorise:
+                continue
+            if ev.requiert_autorisation and autorisation_commandement:
+                self._log(TypeEvt.SYSTEME, camp, f"SIAD/ROE : tir de {a.nom} autorisé par le Commandement "
+                          f"de Région Militaire (dérogation ROE 2)", unite=a.id, cible=cible.hex_id, roe=ev.statut)
+                continue
+            self._log(TypeEvt.SYSTEME, camp, f"SIAD/ROE : ordre de tir de {a.nom} refusé — {ev.message}",
+                      unite=a.id, cible=cible.hex_id, roe=ev.statut, posture=self.posture_roe.value, combinee=True)
+            raise ViolationROE(ev)
+        ids_attaquants = [a.id for a in attaquants]
+        self._tirs_combines.update(ids_attaquants)
         extra = len(attaquants) - 1
         bonus_precision = 1.0 + 0.15 * extra
         bonus_degats = 1.0 + 0.10 * extra
@@ -479,6 +608,7 @@ class Partie:
                 end = u.stats.get("Endurance", 8)
                 u.stats["Endurance"] = max(0, end - 1)
         self.ordres.clear()
+        self._tirs_combines.clear()
 
     def _compter_tenue_objectifs(self) -> None:
         """Incrémente le compteur de tenue consécutive de chaque objectif à condition de

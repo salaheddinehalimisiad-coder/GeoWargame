@@ -29,6 +29,9 @@ class Scenario:
     description: str = ""                          # mission / intention du commandement
     cda: dict = field(default_factory=dict)        # paramètres de la CDA (CdC § 9.1)
     orbat: dict = field(default_factory=dict)      # ordre de bataille par camp (CdC § 5.3, § 15)
+    temps: dict = field(default_factory=dict)      # horloge, délai de décision (CdC § 8)
+    evenements: list = field(default_factory=list) # événements planifiés / conditionnels (CdC § 8, § 15)
+    objectifs_pedagogiques: list = field(default_factory=list)  # CdC § 14, § 15
 
     @classmethod
     def load(cls, path: Path | str) -> "Scenario":
@@ -40,7 +43,7 @@ class Scenario:
                 units.append({"hexId": int(u["hexId"]), "side": str(u.get("side", "blue")).lower(),
                               "type": u.get("typeKey", "infantry"), "name": _propre(u.get("name", "")),
                               "country": _propre(u.get("country", "")), "stats": u.get("stats", {}),
-                              "materiel": u.get("materiel")})
+                              "materiel": u.get("materiel"), "sous_systemes": u.get("sous_systemes")})
         else:
             for side in ("blue", "red"):
                 for u in d.get(side, []):
@@ -49,7 +52,9 @@ class Scenario:
                                   "stats": u.get("stats", {})})
         return cls(_propre(d.get("name", Path(path).stem)), int(d.get("turnLimit", 15)), units,
                    cls._objectifs(d), dict(d.get("doctrine") or {}), _propre(d.get("description", "")),
-                   dict(d.get("cda") or {}), dict(d.get("orbat") or {}))
+                   dict(d.get("cda") or {}), dict(d.get("orbat") or {}),
+                   dict(d.get("temps") or {}), list(d.get("evenements") or []),
+                   list(d.get("objectifs_pedagogiques") or []))
 
     @staticmethod
     def _objectifs(d: dict) -> list[dict]:
