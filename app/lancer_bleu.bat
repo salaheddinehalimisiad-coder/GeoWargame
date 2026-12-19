@@ -1,9 +1,11 @@
 @echo off
-rem Wargame - poste commandant BLEU (client reseau)
+rem Al Qarar - poste commandant BLEU (client reseau)
+rem Sans argument : la fenetre de connexion detecte automatiquement l'Arbitre sur le meme Wi-Fi.
+rem Avec argument : lancer_bleu.bat 192.168.1.20  (adresse IP de l'Arbitre)
 cd /d "%~dp0"
-set "IP=%~1"
-if "%IP%"=="" set /p "IP=Adresse IP de l'Arbitre (Entree = 127.0.0.1) : "
-if "%IP%"=="" set "IP=127.0.0.1"
-echo Connexion du camp Bleu a %IP%:8765...
-python main.py --role bleu --connect %IP%:8765
+if "%~1"=="" (
+    python main.py --role bleu
+) else (
+    python main.py --role bleu --connect %~1:8765
+)
 if errorlevel 1 pause

@@ -76,6 +76,7 @@ class Partie:
     parametres_cda: dict = field(default_factory=dict)              # CdC § 9.1 : poids / saturations
     heure_debut_min: int = 0                                        # CdC § 8 : horloge configurable (minutes)
     evenements_scenario: list = field(default_factory=list)         # CdC § 8, § 15 : événements du scénario
+    force_terminee: bool = False                                    # arrêt anticipé décidé par l'Arbitre
 
     def __post_init__(self):
         self.rng = random.Random(self.graine)
@@ -266,9 +267,7 @@ class Partie:
                                 continue
                             deja_tire.add((v.id, u.id))
                             # Tir réflexe d'opportunité
-                            res = combat.resoudre(combat.vpc(v.type, v.stats_effectifs()) * 0.7 * v.facteur_armement,
-                                                  combat.vpc(u.type, u.stats_effectifs()),
-                                                  self.graphe.cells[hid], self.rng)
+                            res = combat.resoudre_overwatch(v, u, self.graphe.cells[hid], self.rng)
                             pertes = res.pertes_defenseur
                             u.stats["Santé"] = max(0, u.stats["Santé"] - pertes)
                             u.stats["Morale"] = max(0, u.stats.get("Morale", 100) - 15)
@@ -369,12 +368,12 @@ class Partie:
             return
         cible = self.occupant(o.cible_hex)
         att.stats["Munitions"] = max(0, att.stats.get("Munitions", 100) - 20)
-        if cible is None or cible.camp == att.camp or self.rng.random() > 0.7:
+        touche, pertes = (False, 0.0) if (cible is None or cible.camp == att.camp) \
+            else combat.resoudre_tir_indirect(self.graphe.cells[cible.hex_id], self.rng)
+        if not touche:
             self._log(TypeEvt.ENGAGEMENT, att.camp, f"{att.nom} : tir d'artillerie sur {o.cible_hex}, sans effet",
                       attaquant=att.id, hex=o.cible_hex)
             return
-        couvert = float(self.graphe.cells[cible.hex_id].get("couvert", 0) or 0)
-        pertes = round(self.rng.uniform(8, 20) * (1 - 0.4 * couvert), 1)
         cible.stats["Santé"] = max(0, cible.stats["Santé"] - pertes)
         cible.stats["Morale"] = max(0, cible.stats.get("Morale", 100) - 10)
         self._log(TypeEvt.ENGAGEMENT, att.camp, f"{att.nom} frappe {cible.nom} ({pertes} % de pertes)",
@@ -424,8 +423,7 @@ class Partie:
                 self._log(TypeEvt.ENGAGEMENT, att.camp, f"{att.nom} : cible en {o.cible_hex} masquée par le relief ou la végétation (aucun LoS)",
                           attaquant=att.id, hex=o.cible_hex)
                 continue
-            res = combat.resoudre(combat.vpc(att.type, att.stats_effectifs()) * att.facteur_armement,
-                                  combat.vpc(cible.type, cible.stats_effectifs()) * cible.facteur_armement,
+            res = combat.resoudre(combat.vpc_unite(att), combat.vpc_unite(cible),
                                   self.graphe.cells[cible.hex_id], self.rng)
             tirs.append((att, cible, o, res))
         for uid, o in self.ordres.items():                    # feux indirects (artillerie)
@@ -501,19 +499,13 @@ class Partie:
             raise ViolationROE(ev)
         ids_attaquants = [a.id for a in attaquants]
         self._tirs_combines.update(ids_attaquants)
-        extra = len(attaquants) - 1
-        bonus_precision = 1.0 + 0.15 * extra
-        bonus_degats = 1.0 + 0.10 * extra
-        p_touche = min(0.98, max(0.1, 0.65 * bonus_precision))
         for a in attaquants:
             a.stats["Munitions"] = max(0, a.stats.get("Munitions", 100) - 15)
-        if self.rng.random() >= p_touche:
+        touche, res = combat.resoudre_attaque_combinee(attaquants, cible, self.graphe.cells[cible.hex_id], self.rng)
+        if not touche or res is None:
             self._log(TypeEvt.ENGAGEMENT, camp, f"Tir combiné de {len(attaquants)} unités sur {cible.nom} : manqué",
                       attaquants=ids_attaquants, cible=cible.id, combinee=True)
             return False, 0.0
-        total_vpc = sum(combat.vpc(a.type, a.stats_effectifs()) * a.facteur_armement for a in attaquants)
-        res = combat.resoudre(total_vpc * bonus_degats, combat.vpc(cible.type, cible.stats_effectifs()),
-                              self.graphe.cells[cible.hex_id], self.rng)
         cible.stats["Santé"] = max(0, cible.stats["Santé"] - res.pertes_defenseur)
         cible.stats["Morale"] = max(0, cible.stats.get("Morale", 100) - 10)
         self._log(TypeEvt.ENGAGEMENT, camp,
@@ -650,7 +642,8 @@ class Partie:
         return out
 
     def terminee(self) -> bool:
-        return (self.tour > self.tour_max or not self.vivantes(Camp.BLEU) or not self.vivantes(Camp.ROUGE)
+        return (self.force_terminee or self.tour > self.tour_max
+                or not self.vivantes(Camp.BLEU) or not self.vivantes(Camp.ROUGE)
                 or self.objectif_rempli() is not None)
 
     # -------------------------------------------------------------- arbitrage

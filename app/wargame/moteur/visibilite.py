@@ -220,11 +220,16 @@ def mettre_a_jour(etat: EtatPercu, terrain: Terrain, unites: list[Unite], tour: 
     etat.cellules_vues = set()
     for a in amis:
         cap = capteur_de(a, brouille=brouillage_ami[a.id], tour=tour)
-        for hid in terrain.cells:
-            if terrain.distance(a.hex_id, hid) <= cap.portee_cellules \
-                    and terrain.dans_secteur(a.hex_id, hid, cap) \
-                    and terrain.ligne_de_vue(a.hex_id, hid, cap.hauteur_m):
-                etat.cellules_vues.add(hid)
+        q0, r0 = terrain.qr(a.hex_id)
+        R = cap.portee_cellules
+        for dq in range(-R, R + 1):
+            for dr in range(max(-R, -dq - R), min(R, -dq + R) + 1):
+                hid = terrain.id_by_qr.get((q0 + dq, r0 + dr))
+                if hid is None or hid in etat.cellules_vues:
+                    continue
+                if terrain.dans_secteur(a.hex_id, hid, cap) \
+                        and terrain.ligne_de_vue(a.hex_id, hid, cap.hauteur_m):
+                    etat.cellules_vues.add(hid)
     # Mise à jour de la mémoire FOW persistante
     for hid in etat.cellules_vues:
         etat.dernier_vu[hid] = tour

@@ -139,3 +139,29 @@ def message_orders_ack() -> dict:
 
 def message_erreur(msg: str) -> dict:
     return {"type": "erreur", "message": msg}
+
+
+def message_auth(identifiant: str, mot_de_passe: str, pc_nom: str = "") -> dict:
+    return {"type": "auth", "identifiant": identifiant, "mot_de_passe": mot_de_passe, "pc_nom": pc_nom}
+
+
+def message_auth_ok(identifiant: str, camp: str | None = None) -> dict:
+    return {"type": "auth_ok", "identifiant": identifiant, "camp": camp}
+
+
+def message_auth_refus(raison: str) -> dict:
+    return {"type": "auth_refus", "raison": raison}
+
+
+def message_lobby_status(message: str, camp: str | None = None) -> dict:
+    return {"type": "lobby_status", "message": message, "camp": camp}
+
+
+def message_match_start(camp: str, tour_max: int, scenario: str = "") -> dict:
+    return {"type": "match_start", "camp": camp, "tour_max": tour_max, "scenario": scenario}
+
+
+def message_match_terminated(raison: str, score_bleu: float, score_rouge: float,
+                             vainqueur: str | None = None) -> dict:
+    return {"type": "match_terminated", "raison": raison, "score_bleu": score_bleu,
+            "score_rouge": score_rouge, "vainqueur": vainqueur}

@@ -15,8 +15,8 @@ LANGUE_COURANTE: Langue = "fr"
 TRADUCTIONS: dict[str, dict[Langue, str]] = {
     # Fenêtre et menus
     "titre_fenetre": {
-        "fr": "Wargame — Entraînement à la prise de décision",
-        "ar": "لعبة الحرب — التدريب التكتيكي على اتخاذ القرار",
+        "fr": "Al Qarar — Entraînement à la prise de décision",
+        "ar": "القرار — التدريب التكتيكي على اتخاذ القرار",
     },
     "menu_fichier": {"fr": "&Fichier", "ar": "ملف"},
     "menu_affichage": {"fr": "&Affichage", "ar": "عرض"},

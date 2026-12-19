@@ -20,6 +20,55 @@ from PySide6.QtCore import QUrl
 from wargame.moteur.journal import Evenement, TypeEvt
 
 ASSETS_SFX = Path(__file__).resolve().parent.parent / "assets" / "sfx"
+ASSETS_VOIX = Path(__file__).resolve().parent.parent / "assets" / "voix"
+
+# Annonces radio en arabe (voix de synthèse ar-DZ, cf. scripts/generer_voix.py), par priorité décroissante :
+# une seule annonce par lot d'événements, la plus importante, et jamais par-dessus une annonce plus prioritaire.
+PRIORITES_VOIX = ["fin_mission", "perte_amie", "roe_refus", "roe_alerte", "delai_depasse", "cible_detruite",
+                  "contact", "engagement", "roe_autorise", "objectif_tenu", "ravitaillement", "ordre_attaque",
+                  "ordre_mouvement", "ordre_veille", "nouveau_tour"]
+VOLUME_VOIX = 0.9
+
+
+def annonce_pour(type_evt: str, camp: str | None, message: str, donnees: dict, camp_ecoute: str,
+                 camp_unite: str | None = None) -> str | None:
+    """Annonce radio correspondant à un événement du journal, du point de vue du camp `camp_ecoute`
+    (None = arbitre : écoute le camp soumis aux ROE, l'ANP). Fonction pure, testable sans audio."""
+    ami = camp_ecoute or "blue"
+    if donnees.get("delai_depasse"):
+        return "delai_depasse"
+    if type_evt == TypeEvt.PERTE.value:
+        return "perte_amie" if (camp_unite or camp) == ami else "cible_detruite"
+    if camp not in (None, ami):
+        return None
+    if type_evt == TypeEvt.ORDRE.value:
+        action = message.split(" : ", 1)[-1]
+        return ("ordre_attaque" if action.startswith(("attaque", "tir_cible")) else
+                "ordre_veille" if action.startswith(("veille", "overwatch")) else
+                "ordre_mouvement" if action.startswith("mouvement") else None)
+    if type_evt == TypeEvt.DETECTION.value and not donnees.get("persistant"):
+        return "contact"
+    if type_evt == TypeEvt.ENGAGEMENT.value:
+        return "engagement"
+    if type_evt == TypeEvt.SYSTEME.value:
+        if donnees.get("roe") == "ALERTE_LAD" and "refusé" in message:
+            return "roe_alerte"
+        if "refusé" in message and donnees.get("roe"):
+            return "roe_refus"
+        if "autorisé par le Commandement" in message:
+            return "roe_autorise"
+        if message.startswith("Ravitaillement"):
+            return "ravitaillement"
+        if message.startswith("Objectif") and "tenu" in message:
+            return "objectif_tenu"
+        if message.startswith("Tour "):
+            return "nouveau_tour"
+    return None
+
+
+def meilleure_annonce(cles: list[str]) -> str | None:
+    cles = [c for c in cles if c in PRIORITES_VOIX]
+    return min(cles, key=PRIORITES_VOIX.index) if cles else None
 
 
 def _audio_supportee() -> bool:
@@ -46,23 +95,27 @@ class GestionnaireAudio:
 
     Usage : `GestionnaireAudio(parent_qobject).sur_evenements(nouveaux_evenements, partie)`."""
 
-    def __init__(self, parent=None, actif: bool = True) -> None:
+    def __init__(self, parent=None, actif: bool = True, camp_ecoute: str | None = "blue") -> None:
         self.actif = actif and _audio_supportee()
+        self.voix_actives = True
+        self.camp_ecoute = camp_ecoute
         self._effets: dict[str, object] = {}
         self._parent = parent
+        self._voix_en_cours: tuple[str, object] | None = None
+        self._derniere: tuple[str, float] | None = None
 
-    def _effet(self, nom_fichier: str, volume: float):
-        eff = self._effets.get(nom_fichier)
+    def _effet(self, nom_fichier: str, volume: float, dossier: Path = ASSETS_SFX):
+        eff = self._effets.get(str(dossier / nom_fichier))
         if eff is not None:
             return eff
-        chemin = ASSETS_SFX / nom_fichier
+        chemin = dossier / nom_fichier
         if not chemin.exists():
             return None
         from PySide6.QtMultimedia import QSoundEffect  # import différé : voir _audio_supportee()
         eff = QSoundEffect(self._parent)
         eff.setSource(QUrl.fromLocalFile(str(chemin)))
         eff.setVolume(volume)
-        self._effets[nom_fichier] = eff
+        self._effets[str(chemin)] = eff
         return eff
 
     def jouer(self, nom_fichier: str, volume: float) -> None:
@@ -78,6 +131,34 @@ class GestionnaireAudio:
             return
         eff.play()
 
+    def annoncer(self, cle: str | None) -> None:
+        """Joue une annonce radio arabe, sauf si une annonce plus prioritaire est en cours."""
+        if not (self.actif and self.voix_actives and cle):
+            return
+        import time
+        maintenant = time.monotonic()
+        if self._derniere is not None and self._derniere[0] == cle and maintenant - self._derniere[1] < 6.0:
+            return                                       # pas de répétition de la même annonce
+        self._derniere = (cle, maintenant)
+        from PySide6.QtMultimedia import QSoundEffect  # import différé : voir _audio_supportee()
+        if self._voix_en_cours is not None:
+            cle_cours, eff_cours = self._voix_en_cours
+            if eff_cours.isPlaying():
+                if PRIORITES_VOIX.index(cle) >= PRIORITES_VOIX.index(cle_cours):
+                    return
+                eff_cours.stop()
+        eff = self._effet(f"{cle}.wav", VOLUME_VOIX, ASSETS_VOIX)
+        if eff is None or eff.status() == QSoundEffect.Error:
+            return
+        eff.play()
+        self._voix_en_cours = (cle, eff)
+
+    def sur_journal_reseau(self, entrees: list[dict]) -> None:
+        """Poste Bleu / Rouge en réseau : annonces à partir des entrées de journal reçues de l'arbitre."""
+        cles = [annonce_pour(e.get("type", ""), e.get("camp"), e.get("message", ""), {}, self.camp_ecoute)
+                for e in entrees]
+        self.annoncer(meilleure_annonce([c for c in cles if c]))
+
     def son_tir(self, type_unite: str) -> None:
         fichier, volume = SONS_TIR.get(type_unite, SON_TIR_DEFAUT)
         self.jouer(fichier, volume)
@@ -89,7 +170,16 @@ class GestionnaireAudio:
         self.jouer(*SON_FIN_DE_TOUR)
 
     def sur_evenements(self, evenements: list[Evenement], partie) -> None:
-        """Parcourt une tranche d'événements nouvellement journalisés et joue le son correspondant."""
+        """Parcourt une tranche d'événements nouvellement journalisés : effets sonores, puis l'annonce
+        radio arabe la plus importante du lot."""
+        cles = []
+        for e in evenements:
+            unite = partie.unites.get(e.donnees.get("unite")) if e.donnees.get("unite") else None
+            cle = annonce_pour(e.type.value, e.camp, e.message, e.donnees, self.camp_ecoute,
+                               unite.camp.value if unite else None)
+            if cle:
+                cles.append(cle)
+        self.annoncer(meilleure_annonce(cles))
         for e in evenements:
             if e.type == TypeEvt.ENGAGEMENT:
                 att_id = e.donnees.get("attaquant")

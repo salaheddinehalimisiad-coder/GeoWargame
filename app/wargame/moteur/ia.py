@@ -17,13 +17,27 @@ from wargame.moteur.unites import Camp
 ALPHA_IA = 1.5
 
 
+def _cible_engageable(p: Partie, u, cibles: list[int]) -> int | None:
+    """Première cible connue à portée de tir (et en ligne de vue pour les feux directs)."""
+    est_artillerie = u.type in p.PORTEE_ARTILLERIE
+    portee = u.capacites.get("portee_tir", p.PORTEE_ARTILLERIE[u.type]) if est_artillerie else u.portee_tir
+    a_portee = []
+    for h in cibles:
+        d = p.terrain.distance(u.hex_id, h)
+        if not (u.portee_tir_min <= d <= portee):
+            continue
+        if not est_artillerie and d > 1 and not p.terrain.ligne_de_vue(u.hex_id, h):
+            continue
+        a_portee.append((d, h))
+    return min(a_portee)[1] if a_portee else None
+
+
 def planifier(p: Partie, camp: Camp) -> list[Ordre]:
     """Produit les ordres automatiques pour le camp donné en phase ORDRES.
 
-    L'IA attaque un contact adjacent si ses munitions le permettent, sinon se
-    déplace vers les cibles connues ou les objectifs non tenus en utilisant un
-    itinéraire pondéré par le risque (A* risk-aware, alpha=1.5).
-    Les unités immobilisées (carburant ou chenilles) reçoivent un ordre nul.
+    L'IA engage un contact connu à portée (tir indirect pour l'artillerie, tir direct avec LoS
+    sinon) si ses munitions le permettent ; à défaut elle manœuvre vers les cibles connues ou les
+    objectifs non tenus via A* risk-aware (alpha=1.5). Les unités immobilisées ne manœuvrent pas.
     """
     if p.phase != Phase.ORDRES:
         return []
@@ -38,23 +52,42 @@ def planifier(p: Partie, camp: Camp) -> list[Ordre]:
     ennemis_connus = [u for u in p.unites.values() if u.id in connus_ids]
     carte_menace = calculer_carte_menace(ennemis_connus, p.graphe, camp_adverse)
 
+    soutiens = [u for u in p.vivantes(camp) if u.type == "supply"]
     ordres = []
     for u in p.vivantes(camp):
         if u.id in p.ordres:
             continue
 
-        # Vérification : unité immobilisée → aucun ordre de mouvement utile
-        if u.motorisee and u.points_mouvement_effectifs <= 0:
+        # Repli logistique si unité critique (santé < 25 % ou munitions épuisées) et un soutien existe
+        en_detresse = u.stats.get("Santé", 100) < 25 or u.stats.get("Munitions", 0) <= 0
+        if en_detresse and u.type != "supply" and soutiens and (not u.motorisee or u.points_mouvement_effectifs > 0):
+            soutien = min(soutiens, key=lambda s: p.terrain.distance(u.hex_id, s.hex_id))
+            if p.terrain.distance(u.hex_id, soutien.hex_id) > 1:
+                it = p.graphe.a_etoile_risque(u.hex_id, soutien.hex_id, u.mobilite, carte_menace, alpha=ALPHA_IA)
+                if it.trouve:
+                    o = Ordre(u.id, "mouvement", soutien.hex_id, itineraire=list(it.cellules))
+                    try:
+                        p.donner_ordre(o)
+                        ordres.append(o)
+                    except ViolationROE:
+                        pass
             continue
 
-        adj = [h for h in cibles if p.terrain.distance(u.hex_id, h) <= 1]
-        if adj and u.stats.get("Munitions", 0) > 10:
-            o = Ordre(u.id, "attaque", adj[0])
+        cible_tir = _cible_engageable(p, u, cibles) if u.stats.get("Munitions", 0) > 10 else None
+        if cible_tir is not None:
+            o = Ordre(u.id, "attaque", cible_tir)
         else:
-            if u.stats.get("Munitions", 0) <= 0:
-                # Plus de munitions : se replie (comportement défensif minimal)
+            if u.motorisee and u.points_mouvement_effectifs <= 0:
                 continue
-            buts = cibles + objectifs
+            if u.stats.get("Munitions", 0) <= 0 and u.type not in ("supply", "ew", "observation"):
+                continue
+            # Soutien : suit l'unité alliée ayant le moins de munitions/carburant
+            if u.type == "supply":
+                a_ravitailler = [a for a in p.vivantes(camp) if a.id != u.id
+                                 and (a.stats.get("Munitions", 100) < 80 or a.stats.get("Carburant", 100) < 80)]
+                buts = [a.hex_id for a in a_ravitailler] or objectifs
+            else:
+                buts = cibles + objectifs
             if not buts:
                 continue
             but = min(buts, key=lambda h: p.terrain.distance(u.hex_id, h))

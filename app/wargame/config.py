@@ -13,6 +13,15 @@ OUTPUT_DIR = APP_DIR / "output"
 SCENARIO_DIR = APP_DIR / "scenarios"
 CONFIG_DIR = APP_DIR / "config"          # sécurité locale (non versionnée)
 
+# Identité du système
+NOM_SYSTEME = "Al Qarar"
+NOM_SYSTEME_AR = "القرار"
+SOUS_TITRE = "Système tactique d'aide à la décision"
+LOGO_DIR = APP_DIR / "wargame" / "assets" / "logo"
+LOGO_PNG = LOGO_DIR / "al_qarar_256.png"
+LOGO_ICO = LOGO_DIR / "al_qarar.ico"
+INSIGNE_ANP = LOGO_DIR / "insigne_anp.png"   # en-tête du rapport REX
+
 CRS_UTM = "EPSG:32630"   # WGS84 / UTM 30N, celui de toutes les données traitées
 
 

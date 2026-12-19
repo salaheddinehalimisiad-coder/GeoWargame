@@ -40,3 +40,36 @@ def resoudre(vpc_att: float, vpc_def: float, cell_def: dict, rng: random.Random)
     pertes_def = min(40.0, 12.0 * r * alea)
     pertes_att = min(40.0, 12.0 / max(r, 0.2) * (2.0 - alea))
     return Resultat(round(r, 2), round(pertes_att, 1), round(pertes_def, 1))
+
+
+def vpc_unite(u) -> float:
+    """VPC effectif d'une unité (tient compte du moral équipage et de l'état de l'armement)."""
+    return vpc(u.type, u.stats_effectifs()) * u.facteur_armement
+
+
+def resoudre_overwatch(veilleur, cible, cell_cible: dict, rng: random.Random) -> Resultat:
+    """Tir réflexe d'opportunité : puissance réduite (×0,7) car tir en réaction sur cible mobile."""
+    return resoudre(vpc_unite(veilleur) * 0.7, vpc_unite(cible), cell_cible, rng)
+
+
+def resoudre_tir_indirect(cell_cible: dict, rng: random.Random, proba_touche: float = 0.7) -> tuple[bool, float]:
+    """Feu indirect (artillerie) : pas de riposte directe, atténuation par le couvert de la cellule."""
+    if rng.random() > proba_touche:
+        return False, 0.0
+    couvert = float(cell_cible.get("couvert", 0) or 0)
+    pertes = round(rng.uniform(8, 20) * (1 - 0.4 * couvert), 1)
+    return True, pertes
+
+
+def resoudre_attaque_combinee(attaquants: list, cible, cell_cible: dict,
+                              rng: random.Random) -> tuple[bool, Resultat | None]:
+    """Concentration de feux de plusieurs unités : bonus de précision (+15 %/unité suppl.) et de
+    dégâts (+10 %/unité suppl.), sur une probabilité de base de 65 %."""
+    extra = len(attaquants) - 1
+    p_touche = min(0.98, max(0.1, 0.65 * (1.0 + 0.15 * extra)))
+    if rng.random() >= p_touche:
+        return False, None
+    bonus_degats = 1.0 + 0.10 * extra
+    total_vpc = sum(vpc_unite(a) for a in attaquants)
+    res = resoudre(total_vpc * bonus_degats, vpc_unite(cible), cell_cible, rng)
+    return True, res

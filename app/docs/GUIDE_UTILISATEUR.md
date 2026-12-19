@@ -1,4 +1,4 @@
-# Guide utilisateur — BOUCLIER · SIAD
+# Guide utilisateur — Al Qarar
 
 Wargame géospatial d'aide à la décision (PFE EMP / CNEST — option SIAD).
 

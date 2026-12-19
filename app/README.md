@@ -1,4 +1,4 @@
-# BOUCLIER · SIAD — Wargame géospatial d'aide à la décision (Python)
+# Al Qarar (القرار) — Wargame géospatial d'aide à la décision (Python)
 
 PFE EMP / CNEST, option SIAD — encadrement Dr AMARA Yacine, Dr KHEMIS Salim.
 

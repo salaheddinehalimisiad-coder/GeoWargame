@@ -16,12 +16,14 @@ env/
 # Large binaries & media (> 100 MB not allowed on GitHub)
 Videos/
 montage/
+montage_v2/
 *.mp4
 *.avi
 *.mkv
 *.zip
 *.tar.gz
 *.7z
+*.pptx
 
 # Large raw GIS datasets & DEMs (> 100 MB)
 data/
@@ -43,6 +45,7 @@ data/processed/
 app/output/
 output/
 *.log
+*_log.txt
 *.tmp
 
 # IDE & OS caches

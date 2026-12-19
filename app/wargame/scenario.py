@@ -72,3 +72,42 @@ class Scenario:
                          "tours_requis": int(o.get("requiredConsecutiveTurns", 0)),
                          "description": _propre(o.get("description", ""))})
         return objs
+
+
+def sauvegarder_scenario(partie, chemin: Path | str, source: Path | str | None = None,
+                         source_unites: dict | None = None, nom_scenario: str = "Scénario") -> None:
+    """Exporte l'état courant d'une partie en scénario JSON rechargeable par `Scenario.load`,
+    en conservant doctrine, ORBAT, temps, événements et objectifs du fichier source."""
+    try:
+        data = json.loads(Path(source).read_text(encoding="utf-8")) if source else {}
+    except (OSError, ValueError):
+        data = {}
+    for cle in ("blue", "red", "unites", "nom"):
+        data.pop(cle, None)
+    sources = source_unites or {}
+    unites = []
+    for u in partie.unites.values():
+        if u.stats.get("Santé", 0) <= 0:
+            continue
+        s0 = sources.get(u.id, {})
+        d = {"hexId": u.hex_id, "side": u.camp.value, "typeKey": u.type, "name": u.nom,
+             "country": s0.get("country", ""), "stats": dict(u.stats)}
+        if s0.get("materiel"):
+            d["materiel"] = s0["materiel"]
+        if u.motorisee:
+            d["sous_systemes"] = dict(u.sous_systemes)
+        unites.append(d)
+    data["units"] = unites
+    data["name"] = f"{nom_scenario} — sauvegarde au tour {partie.tour}"
+    data["turnLimit"] = max(1, partie.tour_max - partie.tour + 1)
+    doctrine = dict(data.get("doctrine") or {})
+    if partie.camp_roe is not None:
+        doctrine["camp"] = partie.camp_roe.value
+        doctrine["roe"] = partie.posture_roe.value
+        data["doctrine"] = doctrine
+    m = partie.heure_debut_min + (partie.tour - 1) * partie.minutes_par_tour
+    temps = dict(data.get("temps") or {})
+    temps["heure_debut"] = f"{m % 1440 // 60:02d}:{m % 60:02d}"
+    temps["minutes_par_tour"] = partie.minutes_par_tour
+    data["temps"] = temps
+    Path(chemin).write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")

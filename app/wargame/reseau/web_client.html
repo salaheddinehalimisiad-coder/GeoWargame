@@ -1,0 +1,880 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Al Qarar (القرار) — Poste Commandant</title>
+<style>
+  :root {
+    --bg: #0b1220; --panel: #111827; --card: #1e293b; --border: #334155;
+    --text: #f1f5f9; --muted: #94a3b8;
+    --indigo: #4f46e5; --blue: #2563eb; --red: #dc2626; --gold: #eab308; --green: #16a34a;
+  }
+  * { box-sizing: border-box; font-family: "Segoe UI", system-ui, -apple-system, sans-serif; }
+  body { margin: 0; background: var(--bg); color: var(--text); height: 100vh; overflow: hidden; }
+  .hidden { display: none !important; }
+
+  /* ---- Login & Waiting Screens ---- */
+  .center-screen {
+    height: 100vh; display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(circle at top, #1e293b 0%, #0b1220 70%);
+  }
+  .card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+    padding: 30px 34px; width: 430px; max-width: 94vw; box-shadow: 0 24px 60px rgba(0,0,0,0.55);
+  }
+  .card h1 { margin: 0 0 6px; font-size: 22px; color: #f8fafc; }
+  .card p.sub { margin: 0 0 20px; font-size: 13px; color: var(--muted); }
+  .field { margin-bottom: 14px; }
+  .field label { display: block; font-size: 12.5px; font-weight: 600; color: #cbd5e1; margin-bottom: 6px; }
+  .field input {
+    width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px;
+    font-size: 14px; background: #0f172a; color: #f8fafc;
+  }
+  .field input:focus { outline: none; border-color: #6366f1; }
+
+  .btn {
+    border: 1px solid var(--border); background: var(--card); color: var(--text);
+    padding: 7px 13px; border-radius: 7px; cursor: pointer; font-weight: 600; font-size: 12.5px;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  .btn:hover:not(:disabled) { background: #334155; }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-primary { background: var(--indigo); color: #fff; border-color: #6366f1; }
+  .btn-primary:hover:not(:disabled) { background: #4338ca; }
+  .btn-validate { background: var(--green); color: #fff; border-color: #22c55e; padding: 8px 16px; }
+  .btn-validate:hover:not(:disabled) { background: #15803d; }
+  .btn-danger { background: #991b1b; color: #fecaca; border-color: #ef4444; }
+  .btn-sm { padding: 5px 10px; font-size: 12px; }
+  .err { color: #f87171; font-size: 13px; font-weight: 600; min-height: 18px; margin-bottom: 10px; }
+
+  .spinner {
+    width: 64px; height: 64px; border: 6px solid #1e293b; border-top-color: #6366f1;
+    border-radius: 50%; margin: 10px auto 18px; animation: spin 0.9s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ---- Main Game Layout ---- */
+  #game-screen { display: flex; flex-direction: column; height: 100vh; }
+  header.topbar {
+    display: flex; align-items: center; gap: 10px; padding: 8px 14px; background: var(--panel);
+    border-bottom: 1px solid var(--border); flex-wrap: nowrap;
+  }
+  .brand { font-weight: 800; font-size: 14px; letter-spacing: 0.3px; white-space: nowrap; }
+  .pill {
+    padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700;
+    background: var(--card); border: 1px solid var(--border); white-space: nowrap;
+  }
+  .pill.ok { background: #14532d; color: #86efac; border-color: #22c55e; }
+  .pill.wait { background: #78350f; color: #fde68a; border-color: #f59e0b; }
+  .pill.roe { background: #1e3a8a; color: #bfdbfe; border-color: #3b82f6; }
+  .spacer { flex: 1; }
+  select.top-sel {
+    background: var(--card); color: var(--text); border: 1px solid var(--border);
+    border-radius: 7px; padding: 6px 10px; font-size: 12.5px;
+  }
+
+  .main-body { flex: 1; display: flex; min-height: 0; }
+  .map-wrap { flex: 1; position: relative; background: #070c16; overflow: hidden; }
+  canvas#map { width: 100%; height: 100%; display: block; cursor: grab; }
+  canvas#map:active { cursor: grabbing; }
+
+  .map-help {
+    position: absolute; left: 12px; top: 12px; background: rgba(17,24,39,0.9); color: #cbd5e1;
+    padding: 7px 12px; border-radius: 8px; font-size: 12px; border: 1px solid var(--border);
+    pointer-events: none;
+  }
+  .map-hud {
+    position: absolute; left: 12px; bottom: 12px; background: rgba(17,24,39,0.92); color: #e2e8f0;
+    padding: 8px 12px; border-radius: 8px; font-size: 12px; pointer-events: none; line-height: 1.45;
+    border: 1px solid var(--border);
+  }
+
+  /* ---- Sidebar ---- */
+  aside.sidebar {
+    width: 370px; max-width: 40vw; background: var(--panel); border-left: 1px solid var(--border);
+    display: flex; flex-direction: column; min-height: 0;
+  }
+  .sec { border-bottom: 1px solid var(--border); padding: 12px 14px; }
+  .sec-title {
+    font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.6px;
+    color: var(--muted); margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center;
+  }
+  .gauge-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; margin: 8px 0; }
+  .gauge-row { font-size: 11.5px; }
+  .gauge-bar { height: 6px; background: #0f172a; border-radius: 4px; overflow: hidden; margin-top: 3px; }
+  .gauge-fill { height: 100%; }
+  .ss-grid { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0 8px; }
+  .ss-chip {
+    font-size: 11px; padding: 2px 7px; border-radius: 5px; background: var(--card); border: 1px solid var(--border);
+  }
+  .unit-actions { display: flex; gap: 6px; margin-top: 8px; }
+  .siad-box {
+    background: var(--card); border: 1px solid var(--border); border-radius: 8px;
+    padding: 9px 11px; font-size: 12px; line-height: 1.45;
+  }
+  .siad-btns { display: flex; gap: 6px; margin-top: 7px; }
+
+  /* ---- Tabs (Units / Journal) ---- */
+  .tabs-bar { display: flex; border-bottom: 1px solid var(--border); background: #0f172a; }
+  .tab-btn {
+    flex: 1; padding: 9px 10px; border: none; background: transparent; color: var(--muted);
+    font-weight: 700; font-size: 12px; cursor: pointer; border-bottom: 2px solid transparent;
+  }
+  .tab-btn.active { color: #f8fafc; border-bottom-color: #6366f1; background: var(--panel); }
+  .tab-pane { flex: 1; overflow-y: auto; padding: 10px 12px; min-height: 0; }
+
+  .unit-item {
+    padding: 8px 10px; border-radius: 7px; cursor: pointer; font-size: 12.5px;
+    border: 1px solid var(--border); background: var(--card); margin-bottom: 6px;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .unit-item:hover { border-color: #64748b; }
+  .unit-item.active { border-color: #facc15; background: #1e293b; box-shadow: 0 0 0 1px #facc15; }
+  .order-tag {
+    font-size: 10.5px; font-weight: 700; padding: 2px 6px; border-radius: 4px;
+    background: #854d0e; color: #fef08a;
+  }
+  .order-tag.atk { background: #7f1d1d; color: #fecaca; }
+
+  .journal-line {
+    font-family: Consolas, monospace; font-size: 11.5px; padding: 4px 0;
+    border-bottom: 1px solid rgba(51,65,85,0.45); line-height: 1.4;
+  }
+
+  /* ---- Modal ---- */
+  .modal-bg {
+    position: fixed; inset: 0; background: rgba(2,6,23,0.75); display: flex;
+    align-items: center; justify-content: center; z-index: 50;
+  }
+  .modal-box {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+    padding: 22px 24px; width: 430px; max-width: 92vw; box-shadow: 0 24px 60px rgba(0,0,0,0.65);
+  }
+  .modal-box h3 { margin: 0 0 10px; color: #f8fafc; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+</style>
+</head>
+<body>
+
+<!-- 1. LOGIN SCREEN -->
+<section id="login-screen" class="center-screen">
+  <div class="card">
+    <h1>Al Qarar (القرار)</h1>
+    <p class="sub">Connexion au poste de commandement (comptes pré-enregistrés uniquement)</p>
+    <div class="field">
+      <label for="inp-user">Identifiant</label>
+      <input id="inp-user" type="text" placeholder="joueur1 ou joueur2" autocomplete="username">
+    </div>
+    <div class="field">
+      <label for="inp-pass">Mot de passe</label>
+      <input id="inp-pass" type="password" placeholder="Mot de passe" autocomplete="current-password">
+    </div>
+    <div id="login-err" class="err"></div>
+    <button id="btn-login" class="btn btn-primary" style="width:100%;padding:10px">Se connecter</button>
+  </div>
+</section>
+
+<!-- 2. BLOCKING WAITING SCREEN -->
+<section id="wait-screen" class="center-screen hidden">
+  <div class="card" style="text-align:center">
+    <div class="spinner"></div>
+    <h2 style="margin:0 0 8px;font-size:18px;color:#f8fafc">L'arbitre est en train de régler la configuration du combat…</h2>
+    <p id="wait-camp" class="sub" style="margin-bottom:18px">En attente d'affectation d'équipe…</p>
+    <button id="btn-logout" class="btn">Se déconnecter</button>
+  </div>
+</section>
+
+<!-- 3. MAIN GAME SCREEN -->
+<section id="game-screen" class="hidden">
+  <header class="topbar">
+    <span id="hdr-role" class="brand">Al Qarar</span>
+    <span id="hdr-clock" class="pill">TOUR —</span>
+    <span id="hdr-status" class="pill wait">En attente…</span>
+    <span id="hdr-roe" class="pill roe hidden"></span>
+    <div class="spacer"></div>
+    <select id="sel-mode" class="top-sel" title="Couche cartographique">
+      <option value="z">Relief (Altitude)</option>
+      <option value="terrain">Terrain</option>
+      <option value="slope">Pente</option>
+      <option value="couvert">Couvert</option>
+      <option value="eau">Eau</option>
+    </select>
+    <button id="btn-atk-mode" class="btn" title="Basculer en mode Tir (équivalent Ctrl+Clic droit)">Mode Tir : OFF</button>
+    <button id="btn-fit" class="btn">Ajuster</button>
+    <button id="btn-submit" class="btn btn-validate" disabled>TRANSMETTRE MES ORDRES</button>
+  </header>
+
+  <div class="main-body">
+    <div class="map-wrap">
+      <canvas id="map"></canvas>
+      <div class="map-help">
+        <b>1.</b> Clic gauche : sélectionner une unité &nbsp;·&nbsp;
+        <b>2.</b> Clic droit : déplacer &nbsp;·&nbsp;
+        <b>3.</b> Ctrl+Clic droit (ou Mode Tir) : attaquer &nbsp;·&nbsp;
+        <b>4.</b> Transmettre
+      </div>
+      <div id="map-hud" class="map-hud hidden"></div>
+    </div>
+
+    <aside class="sidebar">
+      <div class="sec">
+        <div class="sec-title">
+          <span>Unité sélectionnée</span>
+          <span id="unit-order-badge"></span>
+        </div>
+        <div id="unit-detail"><span style="color:var(--muted);font-size:12px">Cliquez sur une de vos unités sur la carte ou dans la liste.</span></div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-title">Aide à la décision (SIAD)</div>
+        <div id="siad-box" class="siad-box">Sélectionnez une unité puis faites Clic droit (mouvement) ou Ctrl+Clic droit (tir).</div>
+      </div>
+
+      <div class="tabs-bar">
+        <button id="tab-units" class="tab-btn active">Mes unités (<span id="cnt-units">0</span>)</button>
+        <button id="tab-journal" class="tab-btn">Journal (<span id="cnt-journal">0</span>)</button>
+      </div>
+      <div id="pane-units" class="tab-pane"></div>
+      <div id="pane-journal" class="tab-pane hidden"></div>
+    </aside>
+  </div>
+</section>
+
+<!-- MODAL -->
+<div id="modal-bg" class="modal-bg hidden">
+  <div class="modal-box">
+    <h3 id="modal-title">Confirmation</h3>
+    <div id="modal-body" style="font-size:13px;line-height:1.5;color:#cbd5e1"></div>
+    <div id="modal-actions" class="modal-actions"></div>
+  </div>
+</div>
+
+<script>
+const state = {
+  token: null, identifiant: null, camp: null, since: 0,
+  carte: null, cellById: {},
+  etat: null, unitesById: {}, contactsById: {},
+  selectedUid: null, reachable: new Set(),
+  orders: {}, routePreview: [], atkMode: false, hoverHex: null,
+  cam: { x: 0, y: 0, scale: 1 }, dragging: false, dragStart: null,
+  icons: {}, pollTimer: null, polling: false, matchEntered: false, finAnnoncee: false,
+  journalCount: 0,
+};
+
+const TERRAIN_COLORS = {
+  default: "#8c826b", plaine: "#9eb37c", foret: "#4d7c4a", bois: "#638f59",
+  urbain: "#78716c", eau: "#2563eb", water: "#2563eb", water_part: "#3b82f6",
+  marais: "#52796f", montagne: "#a68b6c", roche: "#64748b", agricole: "#b4bf7a",
+};
+const ICON_MAP = {
+  tank: "tank.png", infantry: "sandbags.png", mech_infantry: "military-truck.png",
+  artillery: "artillery.png", defense: "missile.png", observation: "telescope.png",
+  supply: "military-truck.png", ew: "communication.png", fort: "sandbags.png", air: "helicopter.png",
+};
+for (const [k, f] of Object.entries(ICON_MAP)) {
+  const img = new Image(); img.src = "/icons/" + f; state.icons[k] = img;
+}
+
+const $ = id => document.getElementById(id);
+async function api(path, body = null) {
+  const opts = body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {};
+  const r = await fetch(path, opts);
+  return r.json();
+}
+
+// ---------------- TABS ----------------
+$("tab-units").onclick = () => switchTab("units");
+$("tab-journal").onclick = () => switchTab("journal");
+function switchTab(tab) {
+  $("tab-units").classList.toggle("active", tab === "units");
+  $("tab-journal").classList.toggle("active", tab === "journal");
+  $("pane-units").classList.toggle("hidden", tab !== "units");
+  $("pane-journal").classList.toggle("hidden", tab !== "journal");
+}
+
+// ---------------- LOGIN ----------------
+$("btn-login").onclick = doLogin;
+$("inp-pass").addEventListener("keydown", e => { if (e.key === "Enter") doLogin(); });
+
+async function doLogin() {
+  $("login-err").textContent = "";
+  const identifiant = $("inp-user").value.trim().toLowerCase();
+  const mot_de_passe = $("inp-pass").value;
+  if (!identifiant || !mot_de_passe) {
+    $("login-err").textContent = "Saisissez votre identifiant et votre mot de passe.";
+    return;
+  }
+  $("btn-login").disabled = true;
+  try {
+    const res = await api("/api/login", { identifiant, mot_de_passe, pc_nom: navigator.platform || "Navigateur" });
+    if (!res.ok) { $("login-err").textContent = res.erreur || "Connexion refusée."; return; }
+    state.token = res.token; state.identifiant = res.identifiant; state.camp = res.camp;
+    $("login-screen").classList.add("hidden");
+    $("wait-screen").classList.remove("hidden");
+    updateWaitCamp(res.camp);
+    startPolling();
+  } catch (e) {
+    $("login-err").textContent = "Impossible de joindre l'Arbitre.";
+  } finally {
+    $("btn-login").disabled = false;
+  }
+}
+
+$("btn-logout").onclick = async () => {
+  if (state.pollTimer) clearInterval(state.pollTimer);
+  if (state.token) await api("/api/logout", { token: state.token }).catch(() => {});
+  location.reload();
+};
+
+function updateWaitCamp(camp) {
+  if (camp === "blue") $("wait-camp").innerHTML = "Équipe assignée : <b style='color:#60a5fa'>Équipe Bleue (ANP)</b>";
+  else if (camp === "red") $("wait-camp").innerHTML = "Équipe assignée : <b style='color:#f87171'>Équipe Rouge (Force hostile)</b>";
+  else $("wait-camp").textContent = "En attente d'affectation d'équipe par l'Arbitre…";
+}
+
+// ---------------- POLLING ----------------
+function startPolling() {
+  if (state.pollTimer) clearInterval(state.pollTimer);
+  state.pollTimer = setInterval(pollOnce, 400);
+  pollOnce();
+}
+
+async function pollOnce() {
+  if (!state.token || state.polling) return;
+  state.polling = true;
+  try {
+    const res = await api(`/api/poll?token=${encodeURIComponent(state.token)}&since=${state.since}`);
+    if (!res.ok) return;
+    state.since = res.since;
+    if (res.camp !== undefined) { state.camp = res.camp; updateWaitCamp(res.camp); }
+    for (const ev of res.events) await handleEvent(ev);
+    if (res.match_started && !state.matchEntered) await enterGameScreen();
+  } catch (err) {
+    console.error("pollOnce error:", err);
+  } finally {
+    state.polling = false;
+  }
+}
+
+async function enterGameScreen() {
+  if (state.matchEntered) return;
+  if (!state.carte) {
+    const c = await api(`/api/carte?token=${encodeURIComponent(state.token)}`);
+    if (!c.ok) throw new Error(c.erreur || "Impossible de charger la carte");
+    state.carte = c;
+    state.cellById = Object.fromEntries(c.cells.map(x => [x.id, x]));
+  }
+  state.matchEntered = true;
+  $("wait-screen").classList.add("hidden");
+  $("game-screen").classList.remove("hidden");
+  const isBlue = state.camp === "blue";
+  $("hdr-role").innerHTML = isBlue
+    ? "<span style='color:#60a5fa'>● ÉQUIPE BLEUE (ANP)</span>"
+    : "<span style='color:#f87171'>● ÉQUIPE ROUGE (FH)</span>";
+  fitMap();
+  drawMap();
+}
+
+async function handleEvent(ev) {
+  const t = ev.type;
+  if (t === "lobby_status") {
+    updateWaitCamp(ev.camp);
+  } else if (t === "match_start") {
+    state.camp = ev.camp;
+    await enterGameScreen();
+  } else if (t === "perceived_state") {
+    applyPerceivedState(ev);
+  } else if (t === "orders_ack") {
+    $("hdr-status").textContent = "Ordres transmis — attente adversaire…";
+    $("hdr-status").className = "pill wait";
+  } else if (t === "ordres_refuses") {
+    await handleRefusedOrders(ev);
+  } else if (t === "erreur") {
+    addJournal(`⚠ ${ev.message}`, "#f87171");
+    switchTab("journal");
+  } else if (t === "match_terminated") {
+    if (!state.finAnnoncee) {
+      state.finAnnoncee = true;
+      $("btn-submit").disabled = true;
+      const v = ev.vainqueur === "blue" ? "Équipe Bleue (ANP)" : (ev.vainqueur === "red" ? "Équipe Rouge (FH)" : "Égalité");
+      showModal("Partie terminée par l'Arbitre",
+        `<p>${ev.raison}</p><p><b>Score final :</b> Bleu ${ev.score_bleu.toFixed(0)} % — Rouge ${ev.score_rouge.toFixed(0)} %</p><p><b>Vainqueur :</b> ${v}</p>`,
+        [{ label: "Fermer", cls: "btn-primary", cb: closeModal }]);
+    }
+  }
+}
+
+function applyPerceivedState(msg) {
+  const nouveauTour = !state.etat || state.etat.tour !== msg.tour;
+  state.etat = msg;
+  if (nouveauTour) { state.orders = {}; state.routePreview = []; }
+  $("hdr-clock").textContent = `TOUR ${String(msg.tour).padStart(2, "0")}/${String(msg.tour_max).padStart(2, "0")} · ${msg.heure}`;
+  const enAttente = !!msg.en_attente_ordres;
+  $("btn-submit").disabled = !enAttente;
+  $("hdr-status").textContent = enAttente ? "En attente de vos ordres" : "Attente de résolution…";
+  $("hdr-status").className = enAttente ? "pill ok" : "pill wait";
+
+  const roe = msg.roe || {};
+  if (roe.soumis) {
+    $("hdr-roe").textContent = roe.libelle;
+    $("hdr-roe").classList.remove("hidden");
+  } else {
+    $("hdr-roe").classList.add("hidden");
+  }
+
+  state.unitesById = Object.fromEntries(msg.unites.map(u => [u.id, u]));
+  state.contactsById = Object.fromEntries(msg.contacts.map(c => [c.unite_id, c]));
+  for (const e of msg.journal || []) {
+    const col = e.message.includes("ROE") || e.message.includes("refus") ? "#fbbf24"
+              : (e.type === "engagement" || e.type === "perte" ? "#f87171" : "#cbd5e1");
+    addJournal(`[T${String(e.tour).padStart(2,"0")}·${e.phase.slice(0,4).toUpperCase()}] ${e.message}`, col);
+  }
+  renderUnitList();
+  renderSelectedUnit();
+  drawMap();
+}
+
+function addJournal(line, color = "#cbd5e1") {
+  const d = document.createElement("div");
+  d.className = "journal-line";
+  d.style.color = color;
+  d.textContent = line;
+  $("pane-journal").appendChild(d);
+  $("pane-journal").scrollTop = $("pane-journal").scrollHeight;
+  state.journalCount++;
+  $("cnt-journal").textContent = String(state.journalCount);
+}
+
+// ---------------- UNITS & ORDERS ----------------
+function renderUnitList() {
+  const box = $("pane-units");
+  box.innerHTML = "";
+  if (!state.etat) return;
+  let count = 0;
+  for (const u of state.etat.unites) {
+    if (u.camp !== state.camp || (u.stats?.Santé ?? 100) <= 0) continue;
+    count++;
+    const div = document.createElement("div");
+    div.className = "unit-item" + (u.id === state.selectedUid ? " active" : "");
+    const o = state.orders[u.id];
+    const badge = o ? `<span class="order-tag ${o.type === 'attaque' ? 'atk' : ''}">${o.type.toUpperCase()}</span>` : "";
+    div.innerHTML = `<div><b>${u.nom}</b><br><span style="color:var(--muted);font-size:11px">${u.type} · hex ${u.hex_id} · ${(u.stats?.Santé ?? 100).toFixed(0)}%</span></div>${badge}`;
+    div.onclick = () => selectUnit(u.id);
+    box.appendChild(div);
+  }
+  $("cnt-units").textContent = String(count);
+}
+
+async function selectUnit(uid) {
+  state.selectedUid = uid;
+  state.routePreview = state.orders[uid]?.itineraire || [];
+  renderUnitList();
+  renderSelectedUnit();
+  const res = await api("/api/portee", { token: state.token, unite_id: uid });
+  state.reachable = new Set(res.cellules || []);
+  drawMap();
+}
+
+function renderSelectedUnit() {
+  const box = $("unit-detail");
+  const u = state.selectedUid ? state.unitesById[state.selectedUid] : null;
+  if (!u || u.camp !== state.camp) {
+    $("unit-order-badge").innerHTML = "";
+    box.innerHTML = "<span style='color:var(--muted);font-size:12px'>Cliquez sur une de vos unités sur la carte ou dans la liste.</span>";
+    return;
+  }
+  const s = u.stats || {};
+  const gauges = [
+    ["Santé", s.Santé ?? 100, "#22c55e"], ["Morale", s.Morale ?? 100, "#6366f1"],
+    ["Munitions", s.Munitions ?? 100, "#eab308"], ["Carburant", s.Carburant ?? 100, "#f97316"],
+  ].map(([k, v, c]) => `
+    <div class="gauge-row">
+      <div style="display:flex;justify-content:space-between"><span>${k}</span><b>${Number(v).toFixed(0)}%</b></div>
+      <div class="gauge-bar"><div class="gauge-fill" style="width:${Math.max(0,Math.min(100,v))}%;background:${c}"></div></div>
+    </div>`).join("");
+
+  let ssHtml = "";
+  if (u.sous_systemes && Object.keys(u.sous_systemes).length) {
+    ssHtml = "<div class='ss-grid'>" +
+      Object.entries(u.sous_systemes).map(([k, v]) =>
+        `<span class="ss-chip">${k}: <b style="color:${v>=50?'#4ade80':'#f87171'}">${Number(v).toFixed(0)}%</b></span>`
+      ).join("") + "</div>";
+  }
+
+  const o = state.orders[u.id];
+  $("unit-order-badge").innerHTML = o
+    ? `<span class="order-tag ${o.type === 'attaque' ? 'atk' : ''}">${o.type.toUpperCase()} → ${o.cible_hex ?? 'veille'}</span>`
+    : "";
+  const veilleTxt = o && o.type === "veille" ? "Annuler la veille" : "👁 Passer en veille (Overwatch)";
+  const cancelBtn = o ? `<button id="btn-cancel-ord" class="btn btn-sm btn-danger">✖ Annuler</button>` : "";
+
+  box.innerHTML = `<div style="font-size:14.5px;font-weight:700">${u.nom}</div>
+    <div style="font-size:11.5px;color:var(--muted)">${u.type} · cellule ${u.hex_id}</div>
+    <div class="gauge-grid">${gauges}</div>
+    ${ssHtml}
+    <div class="unit-actions">
+      <button id="btn-veille" class="btn btn-sm" style="flex:1">${veilleTxt}</button>
+      ${cancelBtn}
+    </div>`;
+
+  $("btn-veille").onclick = () => {
+    if (!state.etat?.en_attente_ordres) return;
+    if (o && o.type === "veille") delete state.orders[u.id];
+    else state.orders[u.id] = { unite_id: u.id, type: "veille", cible_hex: null };
+    state.routePreview = [];
+    renderUnitList();
+    renderSelectedUnit();
+    drawMap();
+  };
+  if (o) {
+    $("btn-cancel-ord").onclick = () => {
+      delete state.orders[u.id];
+      state.routePreview = [];
+      renderUnitList();
+      renderSelectedUnit();
+      drawMap();
+    };
+  }
+}
+
+$("btn-submit").onclick = async () => {
+  $("btn-submit").disabled = true;
+  await api("/api/submit_orders", { token: state.token, ordres: Object.values(state.orders) });
+};
+
+async function handleRefusedOrders(ev) {
+  for (const r of ev.refus || []) {
+    const uid = r.unite_id;
+    const o = state.orders[uid];
+    const nom = state.unitesById[uid]?.nom || uid;
+    if (r.requiert_autorisation && o) {
+      const ok = await askConfirm("Confirmation — Commandement de Région Militaire",
+        `${nom} : ${r.message}<br><br>Le Commandement de Région Militaire confirme-t-il l'engagement ?`);
+      if (ok) {
+        o.autorisation_commandement = true;
+        addJournal(`✔ ${nom} : tir autorisé par le Commandement de Région Militaire`, "#4ade80");
+        continue;
+      }
+    }
+    delete state.orders[uid];
+    addJournal(`⛔ ${nom} : ordre refusé — ${r.message}`, "#fbbf24");
+    switchTab("journal");
+  }
+  if (ev.en_attente) {
+    await api("/api/submit_orders", { token: state.token, ordres: Object.values(state.orders) });
+  }
+  renderUnitList();
+  renderSelectedUnit();
+  drawMap();
+}
+
+// ---------------- MAP INTERACTION ----------------
+const canvas = $("map");
+const ctx = canvas.getContext("2d");
+new ResizeObserver(() => {
+  canvas.width = canvas.clientWidth * devicePixelRatio;
+  canvas.height = canvas.clientHeight * devicePixelRatio;
+  drawMap();
+}).observe(canvas);
+
+function fitMap() {
+  if (!state.carte) return;
+  const [x0, y0, x1, y1] = state.carte.bounds;
+  const w = canvas.clientWidth || 800, h = canvas.clientHeight || 600;
+  const s = Math.min(w / Math.max(1, x1 - x0), h / Math.max(1, y1 - y0)) * 0.92;
+  state.cam = { x: (x0 + x1) / 2, y: (y0 + y1) / 2, scale: s };
+}
+$("btn-fit").onclick = () => { fitMap(); drawMap(); };
+$("sel-mode").onchange = drawMap;
+$("btn-atk-mode").onclick = () => {
+  state.atkMode = !state.atkMode;
+  $("btn-atk-mode").textContent = state.atkMode ? "Mode Tir : ON (Clic D)" : "Mode Tir : OFF";
+  $("btn-atk-mode").className = state.atkMode ? "btn btn-danger" : "btn";
+};
+
+function screenToWorld(px, py) {
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  return [(px - w / 2) / state.cam.scale + state.cam.x, (py - h / 2) / state.cam.scale + state.cam.y];
+}
+
+function hexAt(px, py) {
+  if (!state.carte) return null;
+  const [wx, wy] = screenToWorld(px, py);
+  for (const c of state.carte.cells) {
+    if (pointInPoly(wx, wy, c.poly)) return c;
+  }
+  return null;
+}
+
+function pointInPoly(x, y, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i], [xj, yj] = poly[j];
+    if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / ((yj - yi) || 1e-9) + xi)) inside = !inside;
+  }
+  return inside;
+}
+
+canvas.addEventListener("wheel", e => {
+  e.preventDefault();
+  state.cam.scale *= e.deltaY < 0 ? 1.15 : 0.87;
+  drawMap();
+}, { passive: false });
+
+canvas.addEventListener("mousedown", e => {
+  if (e.button === 0) { state.dragging = true; state.dragStart = { x: e.clientX, y: e.clientY, cx: state.cam.x, cy: state.cam.y, moved: false }; }
+});
+window.addEventListener("mousemove", e => {
+  if (state.dragging && state.dragStart) {
+    const dx = e.clientX - state.dragStart.x, dy = e.clientY - state.dragStart.y;
+    if (Math.hypot(dx, dy) > 4) state.dragStart.moved = true;
+    state.cam.x = state.dragStart.cx - dx / state.cam.scale;
+    state.cam.y = state.dragStart.cy - dy / state.cam.scale;
+    drawMap();
+  }
+});
+window.addEventListener("mouseup", e => {
+  if (e.button === 0 && state.dragging) {
+    const moved = state.dragStart?.moved;
+    state.dragging = false;
+    if (!moved) {
+      const rect = canvas.getBoundingClientRect();
+      const c = hexAt(e.clientX - rect.left, e.clientY - rect.top);
+      if (c && state.etat) {
+        const u = state.etat.unites.find(x => x.hex_id === c.id && x.camp === state.camp && (x.stats?.Santé ?? 100) > 0);
+        if (u) selectUnit(u.id);
+      }
+    }
+  }
+});
+
+canvas.addEventListener("mousemove", e => {
+  const rect = canvas.getBoundingClientRect();
+  const c = hexAt(e.clientX - rect.left, e.clientY - rect.top);
+  state.hoverHex = c ? c.id : null;
+  if (c) {
+    $("map-hud").classList.remove("hidden");
+    $("map-hud").innerHTML = `<b>Cellule ${c.id}</b> (${c.q}, ${c.r})<br>Terrain : ${c.terrain} · Alt. ${c.z} m · Pente ${c.slope}°`;
+  } else {
+    $("map-hud").classList.add("hidden");
+  }
+});
+
+canvas.addEventListener("contextmenu", async e => {
+  e.preventDefault();
+  if (!state.selectedUid || !state.etat?.en_attente_ordres) return;
+  const uSel = state.unitesById[state.selectedUid];
+  const rect = canvas.getBoundingClientRect();
+  const c = hexAt(e.clientX - rect.left, e.clientY - rect.top);
+  if (!c || !uSel) return;
+  const attaque = e.ctrlKey || state.atkMode;
+  if (attaque) {
+    const prev = await api("/api/preview_attack", { token: state.token, unite_id: state.selectedUid, cible_hex: c.id });
+    let cible_systeme = null;
+    if (prev.cible && prev.prediction) {
+      const p = prev.prediction;
+      $("siad-box").innerHTML = `<b>Prédiction sur ${prev.cible.nom}</b><br>P(succès) : <b>${p.probabilite_succes.toFixed(0)} %</b> · R = ${p.rapport.toFixed(2)} (${p.niveau})<br>${p.recommandation}`;
+      if (prev.cible.precision_cellules === 0) {
+        cible_systeme = await askSubsystem(prev.cible.nom);
+        if (cible_systeme === "__CANCEL__") return;
+      }
+    } else {
+      $("siad-box").textContent = "Aucune cible identifiée sur cette cellule (tir posé sur la zone).";
+    }
+    state.orders[state.selectedUid] = { unite_id: state.selectedUid, type: "attaque", cible_hex: c.id, cible_systeme };
+    state.routePreview = [c.id];
+  } else {
+    if (c.id === uSel.hex_id) {
+      $("siad-box").textContent = "L'unité est déjà sur cette cellule. Cliquez droit sur une autre cellule pour la déplacer.";
+      return;
+    }
+    const res = await api("/api/preview_move", { token: state.token, unite_id: state.selectedUid, cible_hex: c.id });
+    if (!res.ok) { $("siad-box").textContent = res.erreur || "Aucun itinéraire."; return; }
+    const a = res.analyse;
+    const rec = a.options[a.recommandee] || a.options.alpha;
+    state.orders[state.selectedUid] = { unite_id: state.selectedUid, type: "mouvement", cible_hex: c.id, itineraire: rec.cellules };
+    state.routePreview = rec.cellules;
+    $("siad-box").innerHTML = `<b>Option Alpha (rapide) :</b> ${a.options.alpha.nb_cellules} c · score ${a.options.alpha.score.toFixed(0)}<br>
+      <b>Option Bravo (sécurisée) :</b> ${a.options.bravo.nb_cellules} c · score ${a.options.bravo.score.toFixed(0)}<br>
+      Recommandée : <b>${(a.recommandee || "alpha").toUpperCase()}</b>
+      <div class="siad-btns">
+        <button class="btn btn-sm" id="btn-opt-a">Appliquer Alpha</button>
+        <button class="btn btn-sm" id="btn-opt-b">Appliquer Bravo</button>
+      </div>`;
+    $("btn-opt-a").onclick = () => { state.orders[state.selectedUid].itineraire = a.options.alpha.cellules; state.routePreview = a.options.alpha.cellules; drawMap(); };
+    $("btn-opt-b").onclick = () => { state.orders[state.selectedUid].itineraire = a.options.bravo.cellules; state.routePreview = a.options.bravo.cellules; drawMap(); };
+  }
+  renderUnitList();
+  renderSelectedUnit();
+  drawMap();
+});
+
+// ---------------- CANVAS RENDERING ----------------
+function cellCenter(hexId) {
+  const c = state.cellById[hexId];
+  if (!c) return null;
+  const cx = c.poly.reduce((s, p) => s + p[0], 0) / c.poly.length;
+  const cy = c.poly.reduce((s, p) => s + p[1], 0) / c.poly.length;
+  return [cx, cy];
+}
+
+function cellColor(c) {
+  const m = $("sel-mode").value;
+  if (m === "z") {
+    const t = Math.max(0, Math.min(1, c.z / 1600));
+    return t < 0.5
+      ? `rgb(${Math.round(84 + 130*(t*2))},${Math.round(138 + 45*(t*2))},${Math.round(92 - 10*(t*2))})`
+      : `rgb(${Math.round(214 + 36*((t-0.5)*2))},${Math.round(183 + 55*((t-0.5)*2))},${Math.round(82 + 150*((t-0.5)*2))})`;
+  }
+  if (m === "slope") { const t = Math.max(0, Math.min(1, c.slope / 35)); return `rgb(${Math.round(110+130*t)},${Math.round(170-100*t)},85)`; }
+  if (m === "couvert") { const t = Math.max(0, Math.min(1, c.couvert)); return `rgb(${Math.round(190-120*t)},${Math.round(205-70*t)},${Math.round(160-90*t)})`; }
+  if (m === "eau") { return c.eau > 0.05 ? "#2563eb" : "#94a3b8"; }
+  return TERRAIN_COLORS[c.terrain] || TERRAIN_COLORS.default;
+}
+
+function drawMap() {
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  ctx.save();
+  ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+  ctx.fillStyle = "#070c16";
+  ctx.fillRect(0, 0, w, h);
+  if (!state.carte) { ctx.restore(); return; }
+
+  ctx.translate(w / 2, h / 2);
+  ctx.scale(state.cam.scale, state.cam.scale);
+  ctx.translate(-state.cam.x, -state.cam.y);
+
+  const vues = new Set(state.etat?.cellules_vues || []);
+  const lad = new Set(state.etat?.roe?.lad || []);
+
+  for (const c of state.carte.cells) {
+    ctx.beginPath();
+    c.poly.forEach(([x, y], i) => i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y));
+    ctx.closePath();
+    ctx.fillStyle = cellColor(c);
+    ctx.fill();
+    if (state.etat && !vues.has(c.id)) {
+      ctx.fillStyle = "rgba(7, 12, 22, 0.45)";
+      ctx.fill();
+    }
+    if (state.reachable.has(c.id)) {
+      ctx.fillStyle = "rgba(79, 70, 229, 0.30)";
+      ctx.fill();
+    }
+    if (state.routePreview.includes(c.id)) {
+      ctx.fillStyle = "rgba(234, 179, 8, 0.45)";
+      ctx.fill();
+    }
+    ctx.strokeStyle = lad.has(c.id) ? "#ef4444" : "rgba(15,23,42,0.28)";
+    ctx.lineWidth = (lad.has(c.id) ? 2.4 : 0.7) / state.cam.scale;
+    ctx.stroke();
+  }
+
+  // Draw planned order arrows
+  for (const o of Object.values(state.orders)) {
+    const u = state.unitesById[o.unite_id];
+    if (!u || !o.cible_hex) continue;
+    const pts = (o.itineraire && o.itineraire.length >= 2) ? o.itineraire : [u.hex_id, o.cible_hex];
+    ctx.save();
+    ctx.beginPath();
+    pts.forEach((hid, idx) => {
+      const p = cellCenter(hid);
+      if (p) idx === 0 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1]);
+    });
+    ctx.strokeStyle = o.type === "attaque" ? "#ef4444" : "#facc15";
+    ctx.lineWidth = 3 / state.cam.scale;
+    ctx.setLineDash([8 / state.cam.scale, 5 / state.cam.scale]);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Draw units & contacts
+  if (state.etat) {
+    for (const u of state.etat.unites) {
+      const p = cellCenter(u.hex_id);
+      if (!p) continue;
+      const [cx, cy] = p;
+      const r = 16 / state.cam.scale;
+      ctx.save();
+      ctx.globalAlpha = u.contact ? 0.85 : 1.0;
+
+      // Badge
+      ctx.fillStyle = u.camp === "blue" ? "#1d4ed8" : "#dc2626";
+      ctx.beginPath();
+      ctx.roundRect(cx - r, cy - r * 0.78, r * 2, r * 1.56, r * 0.3);
+      ctx.fill();
+
+      ctx.strokeStyle = u.id === state.selectedUid ? "#facc15" : "#f8fafc";
+      ctx.lineWidth = (u.id === state.selectedUid ? 3 : 1.4) / state.cam.scale;
+      if (u.contact) ctx.setLineDash([4 / state.cam.scale, 3 / state.cam.scale]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      const img = state.icons[u.type];
+      if (img && img.complete) ctx.drawImage(img, cx - r * 0.55, cy - r * 0.55, r * 1.1, r * 1.1);
+
+      // Health bar (friendly)
+      if (!u.contact && u.stats) {
+        const hp = Math.max(0, Math.min(1, (u.stats.Santé ?? 100) / 100));
+        ctx.fillStyle = "#0f172a";
+        ctx.fillRect(cx - r, cy + r * 0.85, r * 2, 3.5 / state.cam.scale);
+        ctx.fillStyle = hp > 0.5 ? "#22c55e" : (hp > 0.25 ? "#f59e0b" : "#ef4444");
+        ctx.fillRect(cx - r, cy + r * 0.85, r * 2 * hp, 3.5 / state.cam.scale);
+      }
+
+      // Label
+      ctx.font = `bold ${10 / state.cam.scale}px Segoe UI, sans-serif`;
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#f8fafc";
+      ctx.fillText((u.nom || "").slice(0, 14), cx, cy - r * 0.95);
+      ctx.restore();
+    }
+  }
+  ctx.restore();
+}
+
+// ---------------- MODALS ----------------
+function showModal(title, html, actions) {
+  $("modal-title").textContent = title;
+  $("modal-body").innerHTML = html;
+  const act = $("modal-actions");
+  act.innerHTML = "";
+  for (const a of actions) {
+    const b = document.createElement("button");
+    b.className = "btn " + (a.cls || "");
+    b.textContent = a.label;
+    b.onclick = a.cb;
+    act.appendChild(b);
+  }
+  $("modal-bg").classList.remove("hidden");
+}
+function closeModal() { $("modal-bg").classList.add("hidden"); }
+
+function askConfirm(title, html) {
+  return new Promise(resolve => {
+    showModal(title, html, [
+      { label: "Non", cb: () => { closeModal(); resolve(false); } },
+      { label: "Oui, autoriser", cls: "btn-primary", cb: () => { closeModal(); resolve(true); } },
+    ]);
+  });
+}
+
+function askSubsystem(nom) {
+  return new Promise(resolve => {
+    showModal(`Tir ciblé sur ${nom}`,
+      `<p>Choisissez un sous-système à viser (ou tir général) :</p>
+       <select id="sel-ss" style="width:100%;padding:8px;border-radius:6px;border:1px solid var(--border);background:#0f172a;color:#f8fafc">
+         <option value="">Tir général (dégâts standards)</option>
+         <option value="chenilles">Chenilles (immobilisation)</option>
+         <option value="armement">Armement (puissance de feu)</option>
+         <option value="optique">Optique (détection)</option>
+       </select>`, [
+      { label: "Annuler", cb: () => { closeModal(); resolve("__CANCEL__"); } },
+      { label: "Confirmer", cls: "btn-primary", cb: () => { const v = $("sel-ss").value || null; closeModal(); resolve(v); } },
+    ]);
+  });
+}
+</script>
+</body>
+</html>

@@ -10,21 +10,26 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
-from PySide6.QtCore import QPoint, Qt, Signal
+from PySide6.QtCore import QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QColor, QKeySequence
 from PySide6.QtWidgets import (QDockWidget, QHeaderView, QLabel, QListWidget,
                                QListWidgetItem, QMainWindow, QMessageBox, QPushButton, QTableWidget,
                                QTableWidgetItem, QToolBar, QVBoxLayout, QWidget)
 
+from wargame.moteur.aide_decision import evaluer_options_deplacement, evaluer_prediction_combat
+from wargame.moteur.deplacement import Graphe, calculer_carte_menace
 from wargame.moteur.partie import Ordre
-from wargame.moteur.unites import SEUIL_PANNE, TYPES_MOTORISES
+from wargame.moteur.unites import Camp, TYPES_MOTORISES, Unite
 from wargame.reseau.client import ClientCommandant
 from wargame.sig.carte import FICHE, Carte
 from wargame.ui import style
+from wargame.ui.aide_decision_widget import AideDecisionWidget
+from wargame.ui.audio import GestionnaireAudio
 from wargame.ui.carte_view import CarteView
 from wargame.ui.cible_dialog import SubsystemTargetDialog
+from wargame.ui.fiche_unite import remplir_jauges_et_systemes, vider_layout
 from wargame.ui.hex_hud import HexHud
-from wargame.ui.widgets import Panneau, jauge
+from wargame.ui.widgets import Panneau
 
 NOMS_CAMP = {"blue": "Bleu", "red": "Rouge"}
 
@@ -35,17 +40,22 @@ class ClientWindow(QMainWindow):
     etat_recu = Signal(dict)          # relais thread-safe : le thread réseau émet, le thread Qt affiche
     message_recu = Signal(dict)       # ordres_refuses / orders_ack / erreur
 
-    def __init__(self, carte_path: Path, host: str, port: int, role: str):
+    def __init__(self, carte_path: Path, host: str, port: int, role: str,
+                 client: ClientCommandant | None = None):
         super().__init__()
-        self.setWindowTitle(f"Wargame — Poste {role.capitalize()} (réseau)")
+        self.setWindowTitle(f"Al Qarar — Poste {role.capitalize()} (réseau)")
         self.resize(1500, 900)
         self.setStyleSheet(style.QSS)
         self.carte = Carte.load(carte_path)
+        self.graphe = Graphe(self.carte.hex, self.carte.edges)
         self.role = role
         self.unite_sel: str | None = None
         self.dernier_etat: dict | None = None
         self.ordres_en_cours: dict[str, Ordre] = {}
         self._unites: dict = {}
+        self._analyse_dep = None
+        self._analyse_dep_unite: str | None = None
+        self._analyse_dep_cible: int | None = None
         self._tour_affiche: int | None = None
         self._fin_annoncee = False
         self._lad_affichee: list[int] | None = None
@@ -64,18 +74,51 @@ class ClientWindow(QMainWindow):
         self.etat_recu.connect(self._afficher_etat, Qt.QueuedConnection)
         self.message_recu.connect(self._traiter_message, Qt.QueuedConnection)
 
-        self.client = ClientCommandant(host, port, role)
-        ok, erreur = self.client.connecter()
-        if not ok:
-            QMessageBox.critical(self, "Connexion à l'Arbitre", f"Impossible de se connecter : {erreur}")
-            self.statut.setText(f"● Non connecté ({erreur})")
-            self.statut.setObjectName("pastille_alerte")
-        else:
-            self.statut.setText(f"● Connecté à l'Arbitre ({host}:{port})")
-            self.statut.setObjectName("pastille_ok")
+        self.audio = GestionnaireAudio(self, camp_ecoute={"bleu": "blue", "rouge": "red"}[role])
+        self.host, self.port = host, port
+        # reconnexion automatique : si la liaison Wi-Fi tombe, le poste retente toutes les 3 s et
+        # récupère l'état complet (l'Arbitre renvoie tout l'historique du journal à la reconnexion)
+        self.minuteur_reconnexion = QTimer(self)
+        self.minuteur_reconnexion.setInterval(3000)
+        self.minuteur_reconnexion.timeout.connect(self._reconnecter)
+        if client is not None and client.connecte:
+            self.client = client
             self.client.sur_etat = lambda msg: self.etat_recu.emit(msg)
             self.client.sur_message = lambda msg: self.message_recu.emit(msg)
             self.client.sur_deconnexion = lambda: self.etat_recu.emit({"type": "deconnecte"})
+            self._statut(f"● Connecté à l'Arbitre ({self.host}:{self.port})", "pastille_ok")
+            if self.client.dernier_etat:
+                self._afficher_etat(self.client.dernier_etat)
+        else:
+            self.client = ClientCommandant(host, port, role)
+            if not self._connecter(premiere=True):
+                self.minuteur_reconnexion.start()
+
+    def _connecter(self, premiere: bool = False) -> bool:
+        ok, erreur = self.client.connecter(timeout=2.5)
+        if not ok:
+            if premiere:
+                QMessageBox.warning(self, "Connexion à l'Arbitre",
+                                    f"Impossible de joindre l'Arbitre ({self.host}:{self.port}) : {erreur}\n\n"
+                                    "Le poste va réessayer automatiquement toutes les 3 secondes.")
+            self._statut(f"● Arbitre injoignable — nouvel essai… ({erreur})", "pastille_alerte")
+            return False
+        self.client.sur_etat = lambda msg: self.etat_recu.emit(msg)
+        self.client.sur_message = lambda msg: self.message_recu.emit(msg)
+        self.client.sur_deconnexion = lambda: self.etat_recu.emit({"type": "deconnecte"})
+        self._statut(f"● Connecté à l'Arbitre ({self.host}:{self.port})", "pastille_ok")
+        return True
+
+    def _reconnecter(self) -> None:
+        self.client = ClientCommandant(self.host, self.port, self.role)
+        if self._connecter():
+            self.minuteur_reconnexion.stop()
+            self.journal.clear()                       # l'Arbitre renvoie tout l'historique
+            self._tour_affiche = None
+
+    def _statut(self, texte: str, objet: str) -> None:
+        self.statut.setText(texte)
+        self.statut.setObjectName(objet)
         self.statut.style().unpolish(self.statut)
         self.statut.style().polish(self.statut)
 
@@ -110,6 +153,9 @@ class ClientWindow(QMainWindow):
         self.unite_lay.setContentsMargins(0, 0, 0, 0)
         self.unite_lay.addWidget(QLabel("Aucune unité sélectionnée.", objectName="sous_titre"))
         p.ajouter("Unité sélectionnée", self.unite_box)
+        self.aide = AideDecisionWidget()
+        self.aide.optionChoisie.connect(self._appliquer_option_deplacement)
+        p.ajouter("Aide à la décision (SIAD)", self.aide)
         self.liste_unites = QListWidget()
         self.liste_unites.itemClicked.connect(lambda it: self._choisir_unite(it.data(Qt.UserRole)))
         p.ajouter("Mes unités", self.liste_unites)
@@ -139,10 +185,10 @@ class ClientWindow(QMainWindow):
     # ---------------------------------------------------------------- flux réseau -> affichage
     def _afficher_etat(self, msg: dict) -> None:
         if msg.get("type") == "deconnecte":
-            self.statut.setText("● Connexion à l'Arbitre perdue")
-            self.statut.setObjectName("pastille_alerte")
-            self.statut.style().unpolish(self.statut)
-            self.statut.style().polish(self.statut)
+            self._statut("● Connexion à l'Arbitre perdue — reconnexion automatique…", "pastille_alerte")
+            self.bouton_valider.setEnabled(False)
+            if not self.minuteur_reconnexion.isActive():
+                self.minuteur_reconnexion.start()
             return
         self.dernier_etat = msg
         self.horloge.setText(f"TOUR {msg['tour']:02d}/{msg['tour_max']:02d}   ·   {msg['heure']}")
@@ -188,6 +234,7 @@ class ClientWindow(QMainWindow):
             it.setData(Qt.UserRole, uid)
             self.liste_unites.addItem(it)
 
+        self.audio.sur_journal_reseau(msg.get("journal", []))
         for e in msg.get("journal", []):
             self.journal.addItem(f"[T{e['tour']:02d}·{e['phase'][:4].upper()}] {e['message']}")
         self.journal.scrollToBottom()
@@ -195,6 +242,7 @@ class ClientWindow(QMainWindow):
             self._maj_unite()
         if msg.get("termine") and not self._fin_annoncee:
             self._fin_annoncee = True
+            self.audio.annoncer("fin_mission")
             self.bouton_valider.setEnabled(False)
             QMessageBox.information(self, "Partie terminée", "La partie est terminée : consultez le débriefing "
                                     "sur le poste Arbitre.")
@@ -209,6 +257,19 @@ class ClientWindow(QMainWindow):
             self.statusBar().showMessage(f"Arbitre : {msg.get('message', '')}", 10000)
             self.journal.addItem(f"⚠ {msg.get('message', '')}")
             return
+        if t == "match_terminated":
+            self._fin_annoncee = True
+            self.bouton_valider.setEnabled(False)
+            self.audio.annoncer("fin_mission")
+            v = msg.get("vainqueur")
+            v_txt = NOMS_CAMP.get(v, "Égalité") if v else "Égalité"
+            QMessageBox.information(
+                self, "Partie terminée par l'Arbitre",
+                f"{msg.get('raison', 'Partie terminée.')}\n\n"
+                f"Rapport de combat final : Bleu {msg.get('score_bleu', 50):.0f} % — "
+                f"Rouge {msg.get('score_rouge', 50):.0f} %\n"
+                f"Résultat : {v_txt}")
+            return
         if t != "ordres_refuses":
             return
         for r in msg.get("refus", []):
@@ -216,6 +277,7 @@ class ClientWindow(QMainWindow):
             nom = self._unites.get(uid, {}).get("nom", uid)
             o = self.ordres_en_cours.get(uid)
             if r.get("requiert_autorisation") and o is not None:
+                self.audio.annoncer("roe_alerte")
                 rep = QMessageBox.question(
                     self, "Confirmation — Commandement de Région Militaire",
                     f"{nom} : {r.get('message', '')}\n\nLe Commandement de Région Militaire confirme-t-il "
@@ -241,29 +303,63 @@ class ClientWindow(QMainWindow):
         self._maj_unite()
 
     def _maj_unite(self) -> None:
-        while self.unite_lay.count():
-            w = self.unite_lay.takeAt(0).widget()
-            if w:
-                w.setParent(None)
+        vider_layout(self.unite_lay)
         u = self._unites.get(self.unite_sel) if self.unite_sel else None
         if u is None:
             self.unite_lay.addWidget(QLabel("Aucune unité sélectionnée.", objectName="sous_titre"))
             return
         self.unite_lay.addWidget(QLabel(f"<b>{u['nom']}</b>"))
         self.unite_lay.addWidget(QLabel(f"{u['type']} · cellule {u['hex_id']}", objectName="sous_titre"))
-        couleurs = {"Santé": "#2e8b57", "Morale": style.INDIGO, "Munitions": style.GOLD, "Carburant": "#e0883e"}
-        for k, c in couleurs.items():
-            self.unite_lay.addWidget(jauge(k, float(u["stats"].get(k, 100)), c))
-        if u["type"] in TYPES_MOTORISES:
-            for cle, label, icone in (("chenilles", "Chenilles", "⚙"), ("moteur", "Moteur", "🔧"),
-                                      ("optique", "Optique", "👁"), ("armement", "Armement", "🎯"),
-                                      ("equipage", "Équipage", "👤")):
-                pct = float(u.get("sous_systemes", {}).get(cle, 100.0))
-                etat = style.VERT_OK if pct >= SEUIL_PANNE else (style.ORANGE_ATTENTE if pct > 0 else style.ROUGE_ALERTE)
-                self.unite_lay.addWidget(QLabel(f"{icone} {label} : <span style='color:{etat}'><b>{pct:.0f} %</b></span>"))
+        remplir_jauges_et_systemes(self.unite_lay, u["stats"], u["type"], u.get("sous_systemes"))
         o = self.ordres_en_cours.get(self.unite_sel)
-        self.unite_lay.addWidget(QLabel(f"Ordre en attente de transmission : {o.type} vers {o.cible_hex}" if o
-                                        else "Aucun ordre préparé.", objectName="sous_titre"))
+        if o and o.type == "veille":
+            lbl_ow = QLabel(f"👁 <b style='color:{style.OR_TACTIQUE}'>POSTURE OVERWATCH</b> — tir d'opportunité actif",
+                            objectName="sous_titre")
+            lbl_ow.setWordWrap(True)
+            self.unite_lay.addWidget(lbl_ow)
+        else:
+            self.unite_lay.addWidget(QLabel(f"Ordre en attente de transmission : {o.type} vers {o.cible_hex}" if o
+                                            else "Aucun ordre préparé.", objectName="sous_titre"))
+        en_ordres = bool(self.dernier_etat and self.dernier_etat.get("en_attente_ordres"))
+        if en_ordres and u["camp"] == self.client.camp and u["stats"].get("Munitions", 0) > 0 and u["stats"].get("Santé", 0) > 0:
+            deja_veille = o is not None and o.type == "veille"
+            btn_veille = QPushButton("🔇 Annuler la veille" if deja_veille else "👁 Passer en veille (Overwatch)")
+            btn_veille.clicked.connect(lambda _=None, uid=u["id"]: self._donner_ordre_veille(uid))
+            self.unite_lay.addWidget(btn_veille)
+
+    def _donner_ordre_veille(self, uid: str) -> None:
+        if not self.dernier_etat or not self.dernier_etat.get("en_attente_ordres"):
+            return
+        actuel = self.ordres_en_cours.get(uid)
+        if actuel and actuel.type == "veille":
+            self.ordres_en_cours.pop(uid, None)
+        else:
+            self.ordres_en_cours[uid] = Ordre(uid, "veille", None)
+        self._maj_unite()
+
+    def _unite_obj(self, u: dict) -> Unite:
+        return Unite(u["id"], u["nom"], Camp(u["camp"]), u["type"], int(u["hex_id"]),
+                     float(u.get("points_mouvement", 10.0) or 10.0),
+                     stats=dict(u.get("stats") or {}),
+                     sous_systemes=dict(u.get("sous_systemes") or {}),
+                     capacites=dict(u.get("capacites") or {}))
+
+    def _carte_menace_percue(self) -> dict[int, float]:
+        camp_adverse = Camp.ROUGE if self.client.camp == "blue" else Camp.BLEU
+        ennemis = [self._unite_obj(u) for u in self._unites.values() if u["camp"] != self.client.camp]
+        return calculer_carte_menace(ennemis, self.graphe, camp_adverse)
+
+    def _appliquer_option_deplacement(self, code: str) -> None:
+        if not self._analyse_dep or not self._analyse_dep_unite or self._analyse_dep_cible is None:
+            return
+        opt = self._analyse_dep.options.get(code)
+        if not opt or not opt.trouve:
+            return
+        self.ordres_en_cours[self._analyse_dep_unite] = Ordre(
+            self._analyse_dep_unite, "mouvement", self._analyse_dep_cible, itineraire=list(opt.cellules))
+        self.aide.marquer_active(code)
+        self.view.set_overlay({h: QColor(201, 162, 75, 170) for h in opt.cellules})
+        self._maj_unite()
 
     def _on_right(self, hex_id: int, attaque: bool) -> None:
         if not self.unite_sel or not self.dernier_etat or not self.dernier_etat.get("en_attente_ordres"):
@@ -272,11 +368,19 @@ class ClientWindow(QMainWindow):
         u = self._unites.get(self.unite_sel)
         if not u or u["camp"] != self.client.camp:
             return
+        u_obj = self._unite_obj(u)
         if attaque:
             cible_systeme = None
-            cible = next((c for c in self._unites.values() if c["hex_id"] == hex_id and c["camp"] != u["camp"]
-                         and c["stats"].get("Santé", 100) > 0), None)
-            if cible is not None and cible["type"] in TYPES_MOTORISES:
+            cible = next((c for c in self._unites.values()
+                          if c["hex_id"] == hex_id and c["camp"] != u["camp"]
+                          and c.get("stats", {}).get("Santé", 100) > 0), None)
+            if cible is not None:
+                pred = evaluer_prediction_combat(u_obj, self._unite_obj(cible),
+                                                 cell_cible=self.graphe.cells.get(hex_id, {}))
+                self.aide.afficher_attaque(pred, u["nom"], cible["nom"])
+            else:
+                self.aide.effacer("Aucune cible identifiée sur cette cellule : pas d'analyse pré-tir.")
+            if cible is not None and cible.get("precision_cellules", 0) == 0 and cible["type"] in TYPES_MOTORISES:
                 faux_unite = SimpleNamespace(nom=cible["nom"], motorisee=True)
                 ok, cible_systeme = SubsystemTargetDialog.demander(faux_unite, self)
                 if not ok:
@@ -284,8 +388,17 @@ class ClientWindow(QMainWindow):
             self.ordres_en_cours[self.unite_sel] = Ordre(self.unite_sel, "attaque", hex_id, cible_systeme=cible_systeme)
             self.view.set_overlay({hex_id: QColor(208, 64, 58, 140)})
         else:
-            self.ordres_en_cours[self.unite_sel] = Ordre(self.unite_sel, "mouvement", hex_id)
-            self.view.set_overlay({hex_id: QColor(201, 162, 75, 170)})
+            if not self.graphe.a_etoile(u_obj.hex_id, hex_id, u_obj.mobilite).trouve:
+                self.statusBar().showMessage("Aucun itinéraire praticable pour ce type d'unité.", 4000)
+                return
+            analyse = evaluer_options_deplacement(u_obj, hex_id, self.graphe, self._carte_menace_percue())
+            self._analyse_dep, self._analyse_dep_unite, self._analyse_dep_cible = analyse, self.unite_sel, hex_id
+            reco = analyse.option_recommandee
+            self.ordres_en_cours[self.unite_sel] = Ordre(
+                self.unite_sel, "mouvement", hex_id, itineraire=list(reco.cellules) if reco else None)
+            self.aide.afficher_deplacement(analyse, u["nom"])
+            col = QColor(201, 162, 75, 170)
+            self.view.set_overlay({h: col for h in reco.cellules} if reco else {hex_id: col})
         self._maj_unite()
         self.statusBar().showMessage(f"{len(self.ordres_en_cours)} ordre(s) préparé(s) — "
                                      "cliquez « TRANSMETTRE MES ORDRES » quand vous êtes prêt.", 5000)
@@ -308,5 +421,7 @@ class ClientWindow(QMainWindow):
         self.hud.afficher(QPoint(px, py), f"Cellule {hex_id}", lignes)
 
     def closeEvent(self, e) -> None:
+        self.minuteur_reconnexion.stop()
+        self.client.sur_deconnexion = None
         self.client.fermer()
         super().closeEvent(e)

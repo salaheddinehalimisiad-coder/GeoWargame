@@ -16,7 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from PySide6.QtCore import QPoint, QPointF, Qt, QTime, QTimer, QUrl
-from PySide6.QtGui import QAction, QColor, QDesktopServices, QKeySequence
+from PySide6.QtGui import QPixmap, QAction, QColor, QDesktopServices, QKeySequence
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QFrame, QGridLayout, QTreeWidget, QTreeWidgetItem, QComboBox, QDockWidget, QFileDialog, QHBoxLayout,
                                QHeaderView, QLabel, QListWidget, QListWidgetItem, QMainWindow, QMessageBox,
                                QPushButton, QScrollArea, QSizePolicy, QSlider, QStackedWidget, QTableWidget, QTableWidgetItem,
@@ -34,7 +34,7 @@ from wargame.moteur.partie import Ordre, Partie, Phase
 from wargame.moteur.roe import LIBELLES_ROE, LigneArretDefinie, PostureROE, ViolationROE
 from wargame.moteur.unites import PROFILS, SEUIL_PANNE, Camp, Unite
 from wargame.moteur.visibilite import etats_fow, capteur_de
-from wargame.scenario import Scenario
+from wargame.scenario import Scenario, sauvegarder_scenario as _sauver_scenario
 from wargame.sig.carte import FICHE, Carte
 from wargame.ui import style
 from wargame.ui import thematique as th
@@ -44,16 +44,14 @@ from wargame.ui.board3d import Board3D
 from wargame.ui.carte_view import CarteView
 from wargame.ui.cible_dialog import SubsystemTargetDialog
 from wargame.ui.combined_attack_panel import PanneauAttaqueCombinee
+from wargame.ui.fiche_unite import SOUS_SYSTEMES_AFFICHES, remplir_jauges_et_systemes, vider_layout
 from wargame.ui.hex_hud import HexHud
+from wargame.ui.pages_siad import INDICATEURS, PageAnalyse, PageRapports, creer_table_lecture as _table
 from wargame.ui.panneau_bas import ControleurPanneauBas, DelegueHtml, ligne_journal
 from wargame.ui.widgets import JaugeRapportForce, Panneau, colonne, jauge
 from wargame.ui import tableau_bord as tbd
 from wargame.moteur import synthese
 
-# (clé technique, libellé court, icône) des 5 sous-systèmes suivis sur les unités motorisées
-SOUS_SYSTEMES_AFFICHES = [("chenilles", "Chenilles", "⚙"), ("moteur", "Moteur", "🔧"),
-                          ("optique", "Optique", "👁"), ("armement", "Armement", "🎯"),
-                          ("equipage", "Équipage", "👤")]
 # couleurs et libellés de la pastille de phase : (objectName, texte)
 ETATS_PHASE = {Phase.ORDRES: ("pastille_ok", "PHASE D'ORDRES"),
                Phase.MOUVEMENT: ("pastille_attente", "MOUVEMENT & DÉTECTION"),
@@ -66,30 +64,10 @@ ESPACES = [("situation", "◉", "Situation", "Alt+1"), ("planification", "☷", 
            ("simulation", "⟲", "Simulation", "Alt+3"), ("decision", "⚑", "Décision", "Alt+4"),
            ("analyse", "▦", "Analyse", "Alt+5"), ("rapports", "▤", "Rapports", "Alt+6")]
 VUES = [("Arbitre — état réel", None), ("Bleu — état perçu", "blue"), ("Rouge — état perçu", "red")]
-INDICATEURS = [("unites_initiales", "Unités engagées"), ("unites_detruites", "Unités détruites"),
-               ("sante_moyenne", "Santé moyenne"), ("ordres", "Ordres donnés"),
-               ("ordres_par_tour", "Charge décisionnelle (ordres / tour)"), ("cellules_parcourues", "Cellules parcourues"),
-               ("detections", "Détections"), ("engagements", "Engagements"), ("objectifs_tenus", "Points d'objectif tenus"),
-               ("cda", "Charge Décisionnelle Abstraite — CDA moyenne (0–100)"), ("cda_max", "CDA — pic"),
-               ("disponibilite_pct", "Disponibilité relative (%)"), ("observation_pct", "Capacité d'observation (% zone)"),
-               ("mobilite_pct", "Mobilité relative (%)")]
 NOMS_CAMP = {"blue": "Bleu", "red": "Rouge"}
 NOMS_TYPE = {"tank": "Blindé", "infantry": "Infanterie", "mech_infantry": "Infanterie mécanisée",
              "artillery": "Artillerie", "defense": "Défense sol-air", "observation": "Reconnaissance",
              "supply": "Soutien", "ew": "Guerre électronique", "fort": "Fortification", "air": "Aérien"}
-
-
-def _table(rows: int, cols: list[str]) -> QTableWidget:
-    t = QTableWidget(rows, len(cols))
-    t.setHorizontalHeaderLabels(cols)
-    t.verticalHeader().hide()
-    t.setAlternatingRowColors(True)
-    t.setEditTriggers(QTableWidget.NoEditTriggers)
-    t.setSelectionMode(QTableWidget.NoSelection)
-    t.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
-    for c in range(1, len(cols)):
-        t.horizontalHeader().setSectionResizeMode(c, QHeaderView.ResizeToContents)
-    return t
 
 
 class MainWindow(QMainWindow):
@@ -157,10 +135,16 @@ class MainWindow(QMainWindow):
         tb.setObjectName("entete")
         tb.setMovable(False)
         self.addToolBar(tb)
-        emb = QLabel("✪", objectName="embleme")
-        titre = QLabel("<span style='font-size:15px; font-weight:800; letter-spacing:2px'>BOUCLIER · SIAD</span>",
+        from wargame.config import LOGO_PNG, NOM_SYSTEME, NOM_SYSTEME_AR, SOUS_TITRE
+        emb = QLabel(objectName="embleme")
+        if LOGO_PNG.exists():
+            emb.setPixmap(QPixmap(str(LOGO_PNG)).scaled(42, 42, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        else:
+            emb.setText("✪")
+        titre = QLabel(f"<span style='font-size:15px; font-weight:800; letter-spacing:2px'>{NOM_SYSTEME.upper()}</span>"
+                       f"<span style='font-size:14px; color:#C9A24B'>  {NOM_SYSTEME_AR}</span>",
                        objectName="titre_app")
-        titre.setToolTip("Wargame géospatial d'aide à la décision — ANP (PFE EMP / CNEST, option SIAD)")
+        titre.setToolTip(f"{NOM_SYSTEME} — {SOUS_TITRE} (wargame géospatial, PFE EMP / CNEST, option SIAD)")
         tb.addWidget(emb)
         tb.addWidget(titre)
         tb.addSeparator()
@@ -190,6 +174,14 @@ class MainWindow(QMainWindow):
         self.horloge_reelle.setToolTip("Heure locale du poste")
         for w in (self.statut_sim, self.phase_lbl, self.horloge):
             tb.addWidget(w)
+        self.b_terminer = QPushButton("⏹ Terminer")
+        self.b_terminer.setToolTip("Terminer la partie immédiatement (Arbitre)")
+        self.b_terminer.setStyleSheet(
+            "background:#7f1d1d;color:#fecaca;border:1px solid #ef4444;"
+            "border-radius:6px;padding:5px 12px;font-weight:700;margin-left:8px;")
+        self.b_terminer.clicked.connect(self._terminer_partie_arbitre)
+        self.b_terminer.setEnabled(False)
+        tb.addWidget(self.b_terminer)
         self.statusBar().addPermanentWidget(self.horloge_reelle)
         self._minuteur_horloge = QTimer(self)
         self._minuteur_horloge.timeout.connect(
@@ -229,9 +221,13 @@ class MainWindow(QMainWindow):
         lb.setSpacing(6)
         lb.addWidget(QLabel("ANP", objectName="bop_bleu"))
         self.jauge_force = JaugeRapportForce()
-        self.jauge_force.setMinimumWidth(320)
+        self.jauge_force.setMinimumWidth(130)
+        self.jauge_force.setMaximumWidth(190)
         lb.addWidget(self.jauge_force)
         lb.addWidget(QLabel("FH", objectName="bop_rouge"))
+        self.lbl_combat_pct = QLabel("50% — 50%", objectName="sous_titre")
+        self.lbl_combat_pct.setToolTip("Pourcentage de combat en temps réel (qui mène l'engagement)")
+        lb.addWidget(self.lbl_combat_pct)
         tb_sit.addWidget(bop)
         tb_sit.addSeparator()
         tb_sit.addWidget(QLabel("POSTURE ROE", objectName="etiquette"))
@@ -467,6 +463,9 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         m.addAction(QAction("Quitter", self, shortcut=QKeySequence.Quit, triggered=self.close))
         a = self.menuBar().addMenu("&Affichage")
+        self.act_voix = QAction("Annonces radio en arabe", self, checkable=True, checked=True)
+        self.act_voix.toggled.connect(lambda v: setattr(self.audio, "voix_actives", v))
+        a.addAction(self.act_voix)
         for d, sc in ((self.dock_carte, "Ctrl+1"), (self.dock_details, "Ctrl+2"), (self.dock_suivi, "Ctrl+3")):
             act = d.toggleViewAction()
             act.setShortcut(sc)
@@ -492,6 +491,7 @@ class MainWindow(QMainWindow):
         arb.addAction(self.act_menace)
         arb.addSeparator()
         arb.addAction(QAction("Déclencher un événement du scénario…", self, triggered=self._arbitre_evenement))
+        arb.addAction(QAction("⏹ Terminer la partie immédiatement", self, triggered=self._terminer_partie_arbitre))
         arb.addSeparator()
         arb.addAction(QAction("Définir le mot de passe de l'arbitre…", self, triggered=self._definir_mot_de_passe))
         arb.addAction(QAction("Verrouiller l'arbitrage", self, shortcut="Ctrl+L", triggered=self._verrouiller_arbitrage))
@@ -530,42 +530,14 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(f"Scénario sauvegardé dans {Path(f).name}", 5000)
 
     def sauvegarder_scenario(self, chemin: Path) -> None:
-        import json
-        p = self.partie
-        source = getattr(self, "chemin_scenario", None)
-        try:
-            data = json.loads(Path(source).read_text(encoding="utf-8")) if source else {}
-        except (OSError, ValueError):
-            data = {}
-        for cle in ("blue", "red", "unites", "nom"):                 # anciens formats : remplacés par "units"
-            data.pop(cle, None)
-        sources = getattr(self, "_source_unites", {})
-        unites = []
-        for u in p.unites.values():
-            if u.stats.get("Santé", 0) <= 0:
-                continue
-            s0 = sources.get(u.id, {})
-            d = {"hexId": u.hex_id, "side": u.camp.value, "typeKey": u.type, "name": u.nom,
-                 "country": s0.get("country", ""), "stats": dict(u.stats)}
-            if s0.get("materiel"):
-                d["materiel"] = s0["materiel"]
-            if u.motorisee:
-                d["sous_systemes"] = dict(u.sous_systemes)
-            unites.append(d)
-        data["units"] = unites
-        data["name"] = f"{getattr(self, 'nom_scenario', 'Scénario')} — sauvegarde au tour {p.tour}"
-        data["turnLimit"] = max(1, p.tour_max - p.tour + 1)
-        doctrine = dict(data.get("doctrine") or {})
-        if p.camp_roe is not None:
-            doctrine["camp"] = p.camp_roe.value
-            doctrine["roe"] = p.posture_roe.value
-            data["doctrine"] = doctrine
-        m = p.heure_debut_min + (p.tour - 1) * p.minutes_par_tour
-        temps = dict(data.get("temps") or {})
-        temps["heure_debut"] = f"{m % 1440 // 60:02d}:{m % 60:02d}"
-        temps["minutes_par_tour"] = p.minutes_par_tour
-        data["temps"] = temps
-        Path(chemin).write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+        if not self.partie:
+            return
+        _sauver_scenario(
+            self.partie, chemin,
+            source=getattr(self, "chemin_scenario", None),
+            source_unites=getattr(self, "_source_unites", None),
+            nom_scenario=getattr(self, "nom_scenario", "Scénario"),
+        )
 
     def _autoriser(self, action: str, **details) -> bool:
         """Contrôle d'accès des actions d'arbitrage (CdC § 20) : mot de passe si configuré, audit systématique."""
@@ -809,7 +781,8 @@ class MainWindow(QMainWindow):
         self.partie.evaluer_evenements()          # événements planifiés au tour 1
         self._n_evts_sonorises = 0
         self.bouton.setEnabled(True)
-        self.setWindowTitle(f"Wargame — {sc.name}")
+        self.b_terminer.setEnabled(True)
+        self.setWindowTitle(f"Al Qarar — {sc.name}")
         self.nom_scenario = sc.name
         self.partie.parametres_cda = dict(sc.cda)
         self.mission_scenario = sc.description or " · ".join(
@@ -1096,6 +1069,8 @@ class MainWindow(QMainWindow):
             touche, pertes = p.attaque_combinee(list(self._selection_combinee), cible_id)
         except ViolationROE as exc:
             ev = exc.evaluation
+            if ev.requiert_autorisation:
+                self.audio.annoncer("roe_alerte")
             accorde = ev.requiert_autorisation and QMessageBox.question(
                 self, "Confirmation — Commandement de Région Militaire",
                 f"{ev.message}\n\nLe Commandement de Région Militaire confirme-t-il l'engagement ?",
@@ -1167,10 +1142,7 @@ class MainWindow(QMainWindow):
         self.rejeu_titre.setText(f"Rejeu : instantané {len(p.historique)}/{len(p.historique)} (présent)")
 
     def _maj_unite(self) -> None:
-        while self.unite_lay.count():
-            w = self.unite_lay.takeAt(0).widget()
-            if w:
-                w.setParent(None)
+        vider_layout(self.unite_lay)
         u = self.partie.unites.get(self.unite_sel) if self.partie and self.unite_sel else None
         if u is None:
             self.unite_lay.addWidget(QLabel("Aucune unité sélectionnée.", objectName="sous_titre"))
@@ -1189,36 +1161,11 @@ class MainWindow(QMainWindow):
             objectName="sous_titre")
         for w in (titre, sous, caract, portee_lbl):
             self.unite_lay.addWidget(w)
-        # ---- Fiche matériel réel (valeurs publiques sourcées) -----------------------
         nom_mat = u.capacites.get("materiel")
         mat = getattr(self, "catalogue_materiels", {}).get(nom_mat) if nom_mat else None
         if mat is not None:
             self.unite_lay.addWidget(self._fiche_materiel(mat, u))
-        # ---- Jauges i18n (labels traduits selon la langue active) -------------------
-        from wargame.ui import i18n
-        stats_eff = u.stats_effectifs()
-        couleurs_i18n = [
-            ("Santé",     i18n.t("sante"),     style.JAUGE_SANTE),
-            ("Morale",    i18n.t("morale"),    style.JAUGE_MORAL),
-            ("Munitions", i18n.t("munitions"), style.JAUGE_MUNITIONS),
-            ("Carburant", i18n.t("carburant"), style.JAUGE_CARBURANT),
-        ]
-        for k, label_i18n, c in couleurs_i18n:
-            self.unite_lay.addWidget(jauge(label_i18n, float(stats_eff.get(k, 100)), c))
-
-        # --- Endurance UAV -----------------------------------------------------------
-        if u.type == "air":
-            end_val = float(u.stats.get("Endurance", 8))
-            self.unite_lay.addWidget(jauge(i18n.t("endurance"), end_val / 8 * 100, "#7e57c2"))
-
-        # --- Sous-systèmes des unités motorisées ------------------------------------
-        if u.motorisee:
-            self.unite_lay.addWidget(QLabel("<b>Sous-systèmes</b>", objectName="sous_titre"))
-            for cle, label, icone in SOUS_SYSTEMES_AFFICHES:
-                pct = float(u.sous_systemes.get(cle, 100.0))
-                etat = style.VERT_OK if pct >= SEUIL_PANNE else (style.ORANGE_ATTENTE if pct > 0 else style.ROUGE_ALERTE)
-                lbl = QLabel(f"{icone} {label} : <span style='color:{etat}'><b>{pct:.0f} %</b></span>")
-                self.unite_lay.addWidget(lbl)
+        remplir_jauges_et_systemes(self.unite_lay, u.stats_effectifs(), u.type, u.sous_systemes)
 
         # --- Ordre actuel + indicateur Overwatch ------------------------------------
         ordre = self.partie.ordres.get(u.id)
@@ -1259,6 +1206,7 @@ class MainWindow(QMainWindow):
             self.vue.blockSignals(False)
             return
         self.vue_camp = camp
+        self.audio.camp_ecoute = camp or "blue"
         self.unite_sel = None
         self.view.set_overlay({})
         self.aide.effacer()
@@ -1295,6 +1243,7 @@ class MainWindow(QMainWindow):
             self.minuteur.arreter()
             self.onglets_suivi.setCurrentWidget(self.onglet_debrief)
             self.statusBar().showMessage("Partie terminée : consultez le débriefing.", 10000)
+            self.audio.annoncer("fin_mission")
 
     def _choisir_unite(self, uid: str) -> None:
         if not self.partie:
@@ -1568,83 +1517,22 @@ class MainWindow(QMainWindow):
         return w
 
     def _construire_page_analyse(self) -> QWidget:
-        page = QScrollArea()
-        page.setWidgetResizable(True)
-        inner = QWidget(objectName="page_centrale")
-        g = QGridLayout(inner)
-        g.setContentsMargins(12, 12, 12, 12)
-        g.setSpacing(10)
-        bandeau = QWidget()
-        hb = QHBoxLayout(bandeau)
-        hb.setContentsMargins(0, 0, 0, 0)
-        self.kpi_analyse = {k: tbd.CarteKPI(l, ic) for k, l, ic in (
-            ("tours", "Tours joués", "⏱"), ("ordres", "Ordres donnés", "☷"), ("engagements", "Engagements", "✸"),
-            ("detections", "Détections", "◉"), ("cda", "CDA moyenne", "◈"))}
-        for k in self.kpi_analyse.values():
-            cadre = QFrame(objectName="tb_carte")
-            lc = QVBoxLayout(cadre)
-            lc.setContentsMargins(8, 4, 8, 4)
-            lc.addWidget(k)
-            cadre.setFixedHeight(62)
-            hb.addWidget(cadre, 1)
-        g.addWidget(bandeau, 0, 0, 1, 2)
-        self.graphe_cda = tbd.GraphiqueLignes(y_max=100, suffixe="")
-        g.addWidget(tbd.Carte("Charge Décisionnelle Abstraite — CDA(t), CdC § 9.1", self.graphe_cda), 1, 0)
-        self.barres_cda = tbd.GraphiqueBarres(y_max=1.0)
-        g.addWidget(tbd.Carte("Composantes de la CDA — dernier tour", self.barres_cda), 1, 1)
-        self.graphe_potentiel = tbd.GraphiqueLignes()
-        g.addWidget(tbd.Carte("Potentiel de combat (% de l'initial)", self.graphe_potentiel), 2, 0)
-        self.table_analyse = _table(len(INDICATEURS), ["Indicateur", "ANP (Bleu)", "FH (Rouge)"])
-        for i, (_, l) in enumerate(INDICATEURS):
-            self.table_analyse.setItem(i, 0, QTableWidgetItem(l))
-        g.addWidget(tbd.Carte("Indicateurs de débriefing", self.table_analyse), 2, 1)
-        for r in (1, 2):
-            g.setRowMinimumHeight(r, 280)
-        page.setWidget(inner)
+        page = PageAnalyse(self)
+        self.kpi_analyse = page.kpi
+        self.graphe_cda = page.graphe_cda
+        self.barres_cda = page.barres_cda
+        self.graphe_potentiel = page.graphe_potentiel
+        self.table_analyse = page.table
         return page
 
     def _construire_page_rapports(self) -> QWidget:
-        page = QScrollArea()
-        page.setWidgetResizable(True)
-        inner = QWidget(objectName="page_centrale")
-        g = QGridLayout(inner)
-        g.setContentsMargins(12, 12, 12, 12)
-        g.setSpacing(10)
-        self.rapport_meta = QLabel("Aucune partie.", objectName="mono")
-        self.rapport_meta.setWordWrap(True)
-        self.rapport_meta.setTextFormat(Qt.RichText)
-        self.rapport_meta.setAlignment(Qt.AlignTop | Qt.AlignLeft)
-        actions = QWidget()
-        la = QVBoxLayout(actions)
-        la.setContentsMargins(0, 0, 0, 0)
-        la.addWidget(self.rapport_meta)
-        b1 = QPushButton("▤  Générer le rapport REX / AAR (HTML)…", objectName="primaire")
-        b1.clicked.connect(self._exporter_journal)
-        b2 = QPushButton("{ }  Exporter le journal brut (JSON)…")
-        b2.clicked.connect(self._exporter_json)
-        self.b_ouvrir_rex = QPushButton("↗  Ouvrir le dernier rapport généré")
-        self.b_ouvrir_rex.setEnabled(False)
-        self.b_ouvrir_rex.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(self._dernier_rex))))
-        for b in (b1, b2, self.b_ouvrir_rex):
-            la.addWidget(b)
-        la.addStretch(1)
-        g.addWidget(tbd.Carte("Rapport de retour d'expérience (REX)", actions), 0, 0)
-        self.chrono_rapport = QListWidget(objectName="console")
-        self.chrono_rapport.setItemDelegate(DelegueHtml(self.chrono_rapport))
-        g.addWidget(tbd.Carte("Chronologie des décisions clés", self.chrono_rapport), 0, 1, 2, 1)
-        self.synthese_rapport = QLabel("", objectName="sous_titre")
-        self.synthese_rapport.setWordWrap(True)
-        self.synthese_rapport.setTextFormat(Qt.RichText)
-        self.synthese_rapport.setAlignment(Qt.AlignTop | Qt.AlignLeft)
-        g.addWidget(tbd.Carte("Synthèse de l'exercice", self.synthese_rapport), 1, 0)
-        self.table_peda = _table(0, ["Objectif pédagogique", "Mesuré", "Attendu", "Écart"])
-        self.table_peda.setWordWrap(True)
-        self.carte_peda = tbd.Carte("Objectifs pédagogiques — analyse des écarts (CdC § 14)", self.table_peda)
-        g.addWidget(self.carte_peda, 2, 0, 1, 2)
-        g.setRowMinimumHeight(2, 230)
-        g.setColumnStretch(0, 2)
-        g.setColumnStretch(1, 3)
-        page.setWidget(inner)
+        page = PageRapports(self._exporter_journal, self._exporter_json, self)
+        self.rapport_meta = page.meta
+        self.b_ouvrir_rex = page.b_ouvrir_rex
+        self.chrono_rapport = page.chrono
+        self.synthese_rapport = page.synthese
+        self.table_peda = page.table_peda
+        self.carte_peda = page.carte_peda
         self._dernier_rex = None
         return page
 
@@ -1785,82 +1673,17 @@ class MainWindow(QMainWindow):
         self.frise.definir(cols, self.curseur.value())
 
     def _maj_analyse(self) -> None:
-        p = self.partie
-        if not p:
-            return
-        ind = indicateurs(p)
-        camps = ("blue", "red") if self.vue_camp is None else (self.vue_camp,)
-        coul = {"blue": style.BLEU_AMI, "red": style.ROUGE_HOSTILE}
-        self.graphe_cda.definir([(synthese.NOMS_CAMP[c], coul[c], [(s["tour"], s["cda"]) for s in ind[c]["cda_serie"]])
-                                 for c in camps])
-        from wargame.moteur.bilan import COMPOSANTES_CDA as comps
-        self.barres_cda.definir(["Événements", "Informations", "Incertitude", "Options", "Temps"],
-                                [(synthese.NOMS_CAMP[c], coul[c],
-                                  [ind[c]["cda_serie"][-1][k] if ind[c]["cda_serie"] else 0 for k in comps])
-                                 for c in camps])
-        self.graphe_potentiel.definir([(synthese.NOMS_CAMP[c], coul[c], pts)
-                                       for c, pts in synthese.serie_potentiel(p, self.vue_camp).items()])
-        for i, (k, _) in enumerate(INDICATEURS):
-            for j, c in enumerate(("blue", "red"), start=1):
-                txt = str(ind[c][k]) if (self.vue_camp is None or c == self.vue_camp) else "—"
-                self.table_analyse.setItem(i, j, QTableWidgetItem(txt))
-        a = ind[self._camp_ami()]
-        tours = max(0, p.tour - 1 if p.phase == Phase.ORDRES else p.tour)
-        for k, v in (("tours", f"{tours}/{p.tour_max}"), ("ordres", a["ordres"]), ("engagements", a["engagements"]),
-                     ("detections", a["detections"]), ("cda", f"{a['cda']:.0f}")):
-            self.kpi_analyse[k].definir(str(v))
+        if self.partie:
+            self.page_analyse.rafraichir(self.partie, self.vue_camp, self._camp_ami())
 
     def _maj_rapports(self) -> None:
-        p = self.partie
-        if not p:
-            return
-        vainqueur = p.objectif_rempli()
-        issue = (f"Victoire {synthese.NOMS_CAMP.get(vainqueur, vainqueur)} (tenue d'objectif)" if vainqueur
-                 else "Partie terminée" if p.terminee() else "Partie en cours")
-        self.rapport_meta.setText(
-            f"<b>Scénario</b> : {getattr(self, 'nom_scenario', '—')}<br><b>Tour</b> : {min(p.tour, p.tour_max)}/{p.tour_max}"
-            f" · {p.heure}<br><b>Posture</b> : {LIBELLES_ROE[p.posture_roe]}<br><b>Issue</b> : {issue}<br>"
-            f"<b>Événements journalisés</b> : {len(p.journal.evenements)}")
-        self.chrono_rapport.clear()
-        for e in p.journal.evenements:
-            if self.vue_camp is not None and e.camp not in (None, self.vue_camp):
-                continue
-            if e.type in (TypeEvt.ORDRE, TypeEvt.DECISION, TypeEvt.ENGAGEMENT, TypeEvt.PERTE) \
-                    or "ROE" in e.message or "Objectif" in e.message:
-                brut, riche = ligne_journal(e)
-                it = QListWidgetItem(brut)
-                it.setData(DelegueHtml.ROLE_HTML, riche)
-                self.chrono_rapport.addItem(it)
-        self._maj_objectifs_pedagogiques()
-        ind = indicateurs(p)
-        ami = self._camp_ami()
-        a = ind[ami]
-        self.synthese_rapport.setText(
-            f"{synthese.NOMS_CAMP[ami]} : {a['unites_detruites']}/{a['unites_initiales']} unités perdues, "
-            f"santé moyenne {a['sante_moyenne']} %, {a['ordres']} ordres ({a['ordres_par_tour']} / tour), "
-            f"CDA moyenne {a['cda']} (pic {a['cda_max']}).<br>"
-            f"Contrôle des objectifs : {synthese.controle_objectifs(p, ami):.0f} % de la valeur.")
+        if self.partie:
+            self.page_rapports.rafraichir(self.partie, self.vue_camp, self._camp_ami(),
+                                          getattr(self, "nom_scenario", "—"))
 
     def _maj_objectifs_pedagogiques(self) -> None:
-        from wargame.moteur.pedagogie import analyser_ecarts, taux_atteinte
-        p = self.partie
-        objs = [o for o in getattr(p, "objectifs_pedagogiques", [])
-                if self.vue_camp is None or o.camp == self.vue_camp]
-        res = analyser_ecarts(p, objs)
-        self.table_peda.setRowCount(len(res))
-        for i, r in enumerate(res):
-            it = QTableWidgetItem(("✔ " if r["atteint"] else "✘ ") + r["intitule"])
-            it.setForeground(QColor(style.VERT_RADAR if r["atteint"] else style.ROUGE_HOSTILE))
-            it.setToolTip(f"{r['definition']}\n{r['statut']}")
-            self.table_peda.setItem(i, 0, it)
-            self.table_peda.setItem(i, 1, QTableWidgetItem(f"{r['valeur']:g}{r['unite']}"))
-            self.table_peda.setItem(i, 2, QTableWidgetItem(f"{r['comparateur']} {r['seuil']:g}{r['unite']}"))
-            e = QTableWidgetItem(f"{r['ecart']:+g}")
-            e.setForeground(QColor(style.VERT_RADAR if r["atteint"] else style.ROUGE_HOSTILE))
-            self.table_peda.setItem(i, 3, e)
-        titre = "Objectifs pédagogiques — analyse des écarts (CdC § 14)"
-        self.carte_peda.titre.setText(f"{titre} · {taux_atteinte(res):.0f} % atteints" if res
-                                      else titre + " · aucun objectif défini")
+        if self.partie:
+            self.page_rapports._maj_objectifs_pedagogiques(self.partie, self.vue_camp)
 
     def _exporter_json(self) -> None:
         if not self.partie:
@@ -1962,6 +1785,7 @@ class MainWindow(QMainWindow):
                 self._remplir_journal()
                 self._maj_tableau_bord()
                 return False
+            self.audio.annoncer("roe_alerte")
             reponse = QMessageBox.question(
                 self, "Confirmation — Commandement de Région Militaire",
                 f"{ev.message}\n\nLe Commandement de Région Militaire confirme-t-il l'engagement ?",
@@ -2020,6 +1844,31 @@ class MainWindow(QMainWindow):
         self._remplir_journal()
         self._maj_unite()
 
+    def _terminer_partie_arbitre(self) -> None:
+        """Permet à l'Arbitre de clore la partie à tout moment avant la fin du temps imparti."""
+        if not self.partie or self.partie.terminee():
+            return
+        if not self._autoriser("modifier_etat", action_arbitre="terminer_partie"):
+            return
+        rep = QMessageBox.question(
+            self, "Terminer la partie",
+            "Voulez-vous mettre fin à la partie immédiatement et afficher le bilan final ?",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        if rep != QMessageBox.Yes:
+            return
+        if self.serveur is not None:
+            self.serveur.terminer_partie("Arrêt anticipé décidé par l'Arbitre")
+        else:
+            self.partie.force_terminee = True
+            self.partie._log(TypeEvt.SYSTEME, None, "Fin de partie anticipée décidée par l'Arbitre.")
+        self.bouton.setEnabled(False)
+        self.b_terminer.setEnabled(False)
+        self.b_auto.setChecked(False)
+        self.minuteur.arreter()
+        self._rafraichir()
+        self.onglets_suivi.setCurrentWidget(self.onglet_debrief)
+        self.statusBar().showMessage("Partie terminée par l'Arbitre : bilan final disponible.", 10000)
+
     def _maj_rapport_force(self) -> None:
         """Jauge Balance of Power : Σ VPC par camp. En vue filtrée, la force adverse n'est
         estimée qu'à partir des unités détectées (contacts)."""
@@ -2029,14 +1878,18 @@ class MainWindow(QMainWindow):
         if self.vue_camp is None:
             r = rapport_de_force(p)
             self.jauge_force.definir(r["blue"], r["red"])
+            tot = (r["blue"] + r["red"]) or 1.0
+            pb, pr = 100.0 * r["blue"] / tot, 100.0 * r["red"] / tot
+            self.lbl_combat_pct.setText(f"{pb:.0f}% — {pr:.0f}%")
             return
         ami = Camp(self.vue_camp)
         contacts = p.percu[ami].contacts
-        f_ami = sum(combat.vpc(u.type, u.stats_effectifs()) * u.facteur_armement for u in p.vivantes(ami))
-        f_adv = sum(combat.vpc(u.type, u.stats_effectifs()) * u.facteur_armement
-                    for u in p.vivantes() if u.camp != ami and u.id in contacts)
+        f_ami = sum(combat.vpc_unite(u) for u in p.vivantes(ami))
+        f_adv = sum(combat.vpc_unite(u) for u in p.vivantes() if u.camp != ami and u.id in contacts)
         b, r = (f_ami, f_adv) if ami == Camp.BLEU else (f_adv, f_ami)
         self.jauge_force.definir(b, r, estime=True)
+        tot = (b + r) or 1.0
+        self.lbl_combat_pct.setText(f"Est. {100 * b / tot:.0f} % — {100 * r / tot:.0f} %")
 
     # ================================================================ rejeu
     def _rejouer(self, k: int) -> None:
@@ -2100,6 +1953,7 @@ class MainWindow(QMainWindow):
         sortie = generer_rapport_rex(self.partie, chemin.with_suffix(".html"),
                                      nom_scenario=getattr(self, "nom_scenario", None))
         self._dernier_rex = sortie
+        self.page_rapports.dernier_rex = sortie
         self.b_ouvrir_rex.setEnabled(True)
         self.statusBar().showMessage(f"Rapport REX généré : {sortie.name}", 6000)
 

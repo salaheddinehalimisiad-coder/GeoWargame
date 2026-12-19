@@ -135,3 +135,68 @@ class JournalAudit:
         if not self.chemin.exists():
             return []
         return [json.loads(l) for l in self.chemin.read_text(encoding="utf-8").splitlines() if l.strip()]
+
+
+COMPTES_DEFAUT: dict[str, tuple[str, str, str]] = {
+    "arbitre": ("arbitre", "Arbitre", "Arbitre@2026"),
+    "joueur1": ("joueur",  "Joueur 1", "Joueur1@2026"),
+    "joueur2": ("joueur",  "Joueur 2", "Joueur2@2026"),
+}
+
+
+class GestionnaireComptes:
+    """Authentification sur les 3 comptes pré-existants (aucune inscription libre)."""
+
+    def __init__(self, chemin: Path | str):
+        self.chemin = Path(chemin)
+        if not self.chemin.exists():
+            self._initialiser_defaut()
+        else:
+            self._assurer_comptes_defaut()
+
+    def _creer_entree(self, role: str, nom: str, mdp: str) -> dict:
+        sel = os.urandom(16)
+        return {
+            "role": role,
+            "nom": nom,
+            "iterations": ITERATIONS,
+            "sel": sel.hex(),
+            "empreinte": empreinte_mot_de_passe(mdp, sel, ITERATIONS),
+        }
+
+    def _initialiser_defaut(self) -> None:
+        comptes = {ident: self._creer_entree(role, nom, mdp)
+                   for ident, (role, nom, mdp) in COMPTES_DEFAUT.items()}
+        self.chemin.parent.mkdir(parents=True, exist_ok=True)
+        self.chemin.write_text(json.dumps({"version": 1, "comptes": comptes}, indent=2, ensure_ascii=False),
+                               encoding="utf-8")
+
+    def _assurer_comptes_defaut(self) -> None:
+        try:
+            data = json.loads(self.chemin.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            self._initialiser_defaut()
+            return
+        comptes = data.get("comptes", {})
+        modifie = False
+        for ident, (role, nom, mdp) in COMPTES_DEFAUT.items():
+            if ident not in comptes:
+                comptes[ident] = self._creer_entree(role, nom, mdp)
+                modifie = True
+        if modifie:
+            data["comptes"] = comptes
+            self.chemin.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    def _lire(self) -> dict:
+        return json.loads(self.chemin.read_text(encoding="utf-8")).get("comptes", {})
+
+    def verifier(self, identifiant: str, mot_de_passe: str) -> dict | None:
+        """Retourne les métadonnées du compte (`identifiant`, `role`, `nom`) si valide, sinon None."""
+        cle = (identifiant or "").strip().lower()
+        c = self._lire().get(cle)
+        if not c:
+            return None
+        calc = empreinte_mot_de_passe(mot_de_passe or "", bytes.fromhex(c["sel"]), int(c["iterations"]))
+        if not hmac.compare_digest(calc, c["empreinte"]):
+            return None
+        return {"identifiant": cle, "role": c["role"], "nom": c.get("nom", cle)}

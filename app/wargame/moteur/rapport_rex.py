@@ -19,6 +19,15 @@ NOMS = {"blue": "Bleu", "red": "Rouge", None: "Système"}
 TYPES_CLES = (TypeEvt.ORDRE, TypeEvt.DECISION, TypeEvt.EVENEMENT, TypeEvt.ENGAGEMENT, TypeEvt.PERTE)
 
 
+def _image_base64(chemin) -> str:
+    """Image intégrée au HTML (data URI) pour que le rapport reste un fichier unique ; vide si absente."""
+    import base64
+    try:
+        return "data:image/png;base64," + base64.b64encode(Path(chemin).read_bytes()).decode("ascii")
+    except OSError:
+        return ""
+
+
 def _e(x) -> str:
     return html.escape(str(x))
 
@@ -137,13 +146,20 @@ def generer_rapport_rex(partie, chemin_fichier_html, nom_scenario: str | None = 
                         + (f"<br><span class='note'>{d['duree_s']:.0f} s de réflexion</span>" if d['duree_s'] is not None else "")
                         + f"</td><td>{_e(sit.get('unites_amies_actives', '—'))} unités · {_e(sit.get('contacts', '—'))} contacts</td>"
                         f"<td>{_e(opts)}</td><td><b>{_e(d['choix'] or '—')}</b></td><td>{_e(d['resultat'])}</td></tr>")
+    from wargame.config import INSIGNE_ANP, LOGO_PNG
+    src_insigne, src_logo = _image_base64(INSIGNE_ANP), _image_base64(LOGO_PNG)
+    img_insigne = f'<img src="{src_insigne}" alt="Insigne de l&#39;ANP">' if src_insigne else ""
+    img_logo = f'<img src="{src_logo}" alt="Logo Al Qarar">' if src_logo else ""
     doc = f"""<!doctype html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>REX — {_e(titre)}</title>
 <style>
 :root {{ --ink:#111827; --muted:#6b7280; --line:#e5e7eb; --bleu:#1d4ed8; --rouge:#b91c1c; --or:#b45309; }}
 body {{ font-family:'Segoe UI',Inter,Arial,sans-serif; color:var(--ink); background:#fff; margin:0; padding:24px 32px; max-width:1100px; }}
-header {{ border-bottom:3px solid var(--ink); padding-bottom:10px; margin-bottom:18px; }}
+header {{ border-bottom:3px solid var(--ink); padding-bottom:10px; margin-bottom:18px;
+  display:flex; align-items:center; gap:18px; }}
+header .titres {{ flex:1; text-align:center; }}
+header img {{ height:92px; width:auto; object-fit:contain; }}
 .classif {{ font-family:Consolas,monospace; font-size:11px; letter-spacing:2px; color:var(--or); }}
 h1 {{ margin:4px 0; font-size:24px; }} h2 {{ font-size:16px; text-transform:uppercase; letter-spacing:1px;
   border-bottom:1px solid var(--line); padding-bottom:4px; margin-top:28px; }}
@@ -162,9 +178,9 @@ tr.t-perte td {{ background:#fef2f2; }} tr.t-engagement td:nth-child(4) {{ color
 footer {{ margin-top:30px; border-top:1px solid var(--line); padding-top:8px; font-size:11px; color:var(--muted); }}
 @media print {{ body {{ padding:0; }} h2 {{ break-after:avoid; }} tr {{ break-inside:avoid; }} }}
 </style></head><body>
-<header><div class="classif">EXERCICE — DIFFUSION RESTREINTE À LA FORMATION</div>
+<header>{img_insigne}<div class="titres"><div class="classif">EXERCICE — DIFFUSION RESTREINTE À LA FORMATION</div>
 <h1>Rapport de retour d'expérience (REX / AAR)</h1>
-<div class="note">Wargame géospatial d'aide à la décision — {_e(titre)}</div></header>
+<div class="note">Al Qarar — système tactique d'aide à la décision — {_e(titre)}</div></div>{img_logo}</header>
 <section class="meta">
 <div><b>Scénario</b><span>{_e(titre)}</span></div>
 <div><b>Date du rapport</b><span>{date:%d/%m/%Y %H:%M}</span></div>
