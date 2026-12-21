@@ -1,0 +1,4 @@
+# Voix de SYNTHÈSE provisoires : droits de redistribution non établis — jamais versionnées.
+# Régénérées localement : python scripts/generer_voix.py --fr
+*
+!.gitignore

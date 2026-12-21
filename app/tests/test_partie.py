@@ -5,6 +5,14 @@ from tests.test_deplacement import carte
 from wargame.sig.hexgrid import Axial
 
 
+def connaitre(p, camp, uid, precision=0):
+    """Donne au camp un contact sur l'unité `uid`, à sa position réelle (lot P0 : un tir direct exige une cible
+    connue du camp tireur ; les tests d'engagement partent donc d'une cible détectée)."""
+    from wargame.moteur.visibilite import Contact
+    u = p.unites[uid]
+    p.percu[camp].contacts[uid] = Contact(uid, u.hex_id, p.tour, precision, confiance=95.0)
+
+
 def nouvelle(graine=1):
     g, ids = carte()
     for c in g.cells.values():
@@ -43,6 +51,7 @@ def test_ordre_hors_phase_refuse():
 def test_engagement_produit_pertes_et_journal(tmp_path):
     p, ids = nouvelle()
     p.unites["r1"].hex_id = ids[Axial(1, 0)]
+    connaitre(p, Camp.BLEU, "r1")                              # lot P0 : un tir exige une cible connue
     p.donner_ordre(Ordre("b1", "attaque", ids[Axial(1, 0)]))
     p.jouer_tour()
     e = p.journal.filtrer(TypeEvt.ENGAGEMENT)
@@ -56,6 +65,7 @@ def test_meme_graine_meme_partie():
     def run(g):
         p, ids = nouvelle(g)
         p.unites["r1"].hex_id = ids[Axial(1, 0)]
+        connaitre(p, Camp.BLEU, "r1")                              # lot P0 : un tir exige une cible connue
         p.donner_ordre(Ordre("b1", "attaque", ids[Axial(1, 0)]))
         p.jouer_tour()
         return p.unites["r1"].stats["Santé"]
@@ -81,6 +91,7 @@ def test_munitions_epuisees_bloquent_attaque():
     p, ids = nouvelle()
     p.unites["r1"].hex_id = ids[Axial(1, 0)]
     p.unites["b1"].stats["Munitions"] = 0
+    connaitre(p, Camp.BLEU, "r1")                              # lot P0 : un tir exige une cible connue
     p.donner_ordre(Ordre("b1", "attaque", ids[Axial(1, 0)]))
     p.jouer_tour()
     assert p.unites["r1"].stats["Santé"] == 100  # aucune perte car sans munition
@@ -111,6 +122,7 @@ def test_ravitaillement_supply():
 def test_portee_tir_direct_blindes():
     p, ids = nouvelle()
     p.unites["r1"].hex_id = ids[Axial(2, 0)]  # à 2 cases de distance (portee tank = 3)
+    connaitre(p, Camp.BLEU, "r1")                              # lot P0 : un tir exige une cible connue
     p.donner_ordre(Ordre("b1", "attaque", ids[Axial(2, 0)]))
     p.jouer_tour()
     assert p.unites["r1"].stats["Santé"] < 100  # touché à 2 cases de distance !
@@ -120,6 +132,7 @@ def test_morale_dynamique():
     p, ids = nouvelle()
     # Met b1 adjacent à r1 pour déclencher un combat
     p.unites["b1"].hex_id = ids[Axial(4, 0)]
+    connaitre(p, Camp.BLEU, "r1")                              # lot P0 : un tir exige une cible connue
     p.donner_ordre(Ordre("b1", "attaque", ids[Axial(5, 0)]))
     p.jouer_tour()
     # Le vainqueur ou le perdant doit avoir vu sa morale évoluer

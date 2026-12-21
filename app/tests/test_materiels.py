@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_partie import nouvelle
+from tests.test_partie import connaitre, nouvelle
 from wargame.moteur.aide_decision import evaluer_prediction_combat
 from wargame.moteur.journal import TypeEvt
 from wargame.moteur.materiels import (CATALOGUE_DEFAUT, CHAMPS_NUMERIQUES, appliquer_materiel, capacites_moteur,
@@ -98,6 +98,7 @@ def test_tor_sans_tir_sol_sol():
     pred = evaluer_prediction_combat(tor, p.unites["b1"], {}, p.terrain)
     assert not pred.faisable and "aucune capacité de tir sol-sol" in pred.contraintes
     sante = p.unites["b1"].stats["Santé"]
+    connaitre(p, Camp.ROUGE, "b1")                                    # lot P0 : un tir exige une cible connue
     p.donner_ordre(Ordre("r1", "attaque", p.unites["b1"].hex_id))
     p.jouer_tour()
     assert p.unites["b1"].stats["Santé"] == sante

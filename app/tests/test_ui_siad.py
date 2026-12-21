@@ -44,6 +44,9 @@ def test_widget_attaque_et_balance(tmp_path):
     assert w.jauge_force.bleu > w.jauge_force.rouge > 0          # blindé vs infanterie
     w.roe_box.setCurrentIndex(2)                                  # ROE 3 : feu libre (pas de confirmation)
     w._choisir_unite("blue0")
+    from tests.test_partie import connaitre
+    from wargame.moteur.unites import Camp
+    connaitre(w.partie, Camp.BLEU, "red1")                        # lot P0 : un tir exige une cible connue
     w._on_right(int(ids[1]), True)                                # cible infanterie : pas de dialogue
     assert w.aide.mode == "attaque"
     assert w.aide.prediction.probabilite_succes > 50

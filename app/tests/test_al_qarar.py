@@ -1,4 +1,4 @@
-"""Identité Al Qarar, annonces radio arabes et découverte réseau de l'Arbitre."""
+"""Identité Al Qarar, annonces vocales (françaises uniquement) et découverte réseau de l'Arbitre."""
 import json
 import socket
 import threading
@@ -6,7 +6,11 @@ import time
 
 from wargame.config import LOGO_ICO, LOGO_PNG, NOM_SYSTEME
 from wargame.moteur.journal import TypeEvt
-from wargame.ui.audio import ASSETS_VOIX, PRIORITES_VOIX, annonce_pour, meilleure_annonce
+from wargame.ui import catalogue_sonore as cat
+from wargame.ui.audio import PRIORITES_VOIX, annonce_pour, meilleure_annonce
+from tests.outils_p0 import connexion_tls_brute, tls_de_test
+
+TLS_SERVEUR, TLS_CLIENT, _ = tls_de_test()
 
 
 def test_identite_et_logo():
@@ -14,10 +18,23 @@ def test_identite_et_logo():
     assert LOGO_PNG.exists() and LOGO_ICO.exists()
 
 
-def test_toutes_les_annonces_existent():
-    for cle in PRIORITES_VOIX:
-        f = ASSETS_VOIX / f"{cle}.wav"
-        assert f.exists() and f.stat().st_size > 20_000, cle
+def test_toutes_les_annonces_sont_francaises():
+    for cle in PRIORITES_VOIX:                            # chaque événement a une annonce française au catalogue
+        a = cat.ANNONCES_FR[cat.nom_fichier_voix(cle)]
+        assert a.langue == "fr-FR" and a.texte, cle
+        f = cat.chemin_voix(cle)
+        if f is not None:                                 # fichier présent (les synthèses ne sont pas versionnées)
+            assert f.parent in (cat.VOIX_HUMAINES, cat.VOIX_PROVISOIRES) and f.stat().st_size > 20_000, cle
+
+
+def test_aucune_voix_arabe_ne_peut_etre_chargee():
+    dossier_ancien = cat.ASSETS / "voix"
+    assert not list(dossier_ancien.glob("*.wav"))         # les 15 anciennes voix arabes sont retirées
+    assert not hasattr(cat, "VOIX_HISTORIQUES")
+    for cle in PRIORITES_VOIX + list(cat.ANNONCES_FR):    # aucun repli possible hors des dossiers français
+        f = cat.chemin_voix(cle)
+        assert f is None or f.parent in (cat.VOIX_HUMAINES, cat.VOIX_PROVISOIRES), cle
+        assert cat.origine_voix(cle) in ("humain", "provisoire (synthèse)", "absent")
 
 
 def test_annonces_par_evenement():
@@ -64,11 +81,11 @@ def test_places_libres():
     from tests.test_partie import nouvelle
     from wargame.reseau.serveur import ServeurArbitre
     p, _ = nouvelle()
-    s = ServeurArbitre(p, "127.0.0.1", 0)
+    s = ServeurArbitre(p, "127.0.0.1", 0, tls=TLS_SERVEUR)
     port = s.demarrer()
     try:
         assert s.places_libres() == {"bleu": True, "rouge": True}
-        c = socket.create_connection(("127.0.0.1", port))
+        c = connexion_tls_brute(port)
         c.sendall(b'{"type":"hello","role":"bleu"}\n')
         time.sleep(0.4)
         assert s.places_libres() == {"bleu": False, "rouge": True}

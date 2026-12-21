@@ -1,7 +1,8 @@
 @echo off
 rem Al Qarar - poste commandant BLEU (client reseau)
 rem Sans argument : la fenetre de connexion detecte automatiquement l'Arbitre sur le meme Wi-Fi.
-rem Avec argument : lancer_bleu.bat 192.168.1.20  (adresse IP de l'Arbitre)
+rem Mode historique SANS authentification : accepte UNIQUEMENT sur le poste Arbitre (127.0.0.1).
+rem Sur plusieurs PC, utiliser lancer_al_qarar.bat (page de connexion) ou le lien web de l Arbitre.
 cd /d "%~dp0"
 if "%~1"=="" (
     python main.py --role bleu

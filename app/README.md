@@ -26,8 +26,10 @@ Lit `..\data` (MNT, pente, eau, routes, occupation du sol, hydrographie) et écr
 
 ## 2. Lancer l'application
 ```
-python main.py --scenario scenarios\mookow2025.json
+python main.py --scenario scenarios/bouclier_anp2025.json      # mode solo (--scenario sans --role)
+python main.py                                                   # page de connexion (multi-postes)
 ```
+Multi-postes : voir [docs/GUIDE_RESEAU_3_PC.md](docs/GUIDE_RESEAU_3_PC.md) (comptes et mots de passe obligatoires).
 - Thème (barre d'outils) : altitude, pente, coût, couvert, eau, prominence, terrain.
 - Clic sur une cellule : sa fiche d'attributs.
 - Artillerie : Ctrl+clic droit sur un contact connu, à portée (6 cellules), sans ligne de vue.
@@ -38,7 +40,7 @@ python main.py --scenario scenarios\mookow2025.json
 
 ## Tests
 ```
-pytest
+python -m pytest
 ```
 
 ## Organisation

@@ -4,7 +4,7 @@ import os
 
 import pytest
 
-from tests.test_partie import nouvelle
+from tests.test_partie import connaitre, nouvelle
 from wargame.moteur.aide_decision import evaluer_prediction_combat
 from wargame.moteur.journal import TypeEvt
 from wargame.moteur.partie import Ordre
@@ -39,6 +39,7 @@ def test_posture_par_defaut_et_scenario_sans_doctrine():
     p, ids = nouvelle()
     assert p.posture_roe == PostureROE.ROE_2_RIPOSTE_GRADUEE
     assert p.camp_roe is None                                    # aucun camp soumis : moteur historique
+    connaitre(p, Camp.BLEU, "r1")                                # lot P0 : un tir exige une cible connue
     p.donner_ordre(Ordre("b1", "attaque", ids[Axial(5, 0)]))
     assert p.ordres["b1"].type == "attaque"
 
@@ -81,6 +82,10 @@ def test_roe1_bloque_le_tir_offensif():
 def test_roe1_autorise_la_legitime_defense():
     p, ids = doctrine(PostureROE.ROE_1_SURVEILLANCE)
     coup_de_feu_rouge(p)
+    # phase 2 (P1-1) : la légitime défense s'apprécie sur la PISTE que le camp situe sur la cellule ;
+    # sans piste, aucune cible n'est identifiée (et le tir serait de toute façon impossible, lot P0)
+    assert evaluer_roe(p, p.unites["b1"], ids[Axial(5, 0)]).statut == RESTRICTION_ROE_1
+    connaitre(p, Camp.BLEU, "r1")
     ev = evaluer_roe(p, p.unites["b1"], ids[Axial(5, 0)])
     assert ev.statut == AUTORISE and ev.legitime_defense
     p.donner_ordre(Ordre("b1", "attaque", ids[Axial(5, 0)]))
@@ -96,6 +101,7 @@ def test_roe1_legitime_defense_expire_apres_un_tour():
 
 def test_roe_ne_contraint_pas_le_camp_adverse():
     p, ids = doctrine(PostureROE.ROE_1_SURVEILLANCE)
+    connaitre(p, Camp.ROUGE, "b1")                                # lot P0 : un tir exige une cible connue
     p.donner_ordre(Ordre("r1", "attaque", ids[Axial(0, 0)]))       # le camp rouge n'est pas soumis
     assert "r1" in p.ordres
 
@@ -149,7 +155,9 @@ def test_roe2_cible_non_detectee_et_sans_lad():
 # ------------------------------------------------------------------ ROE 3
 def test_roe3_engagement_direct():
     p, ids = doctrine(PostureROE.ROE_3_FEU_LIBRE)
-    p.unites["b1"].hex_id = ids[Axial(4, 0)]                    # au contact, cible non identifiée
+    p.unites["b1"].hex_id = ids[Axial(4, 0)]                    # au contact, cible non identifiée (IFF)
+    connaitre(p, Camp.BLEU, "r1", precision=1)                   # lot P0 : piste imprécise, mais connue
+    p.percu[Camp.BLEU].contacts["r1"].hex_estime = ids[Axial(5, 0)]
     p.donner_ordre(Ordre("b1", "attaque", ids[Axial(5, 0)]))
     sante = p.unites["r1"].stats["Santé"]
     p.jouer_tour()
@@ -158,6 +166,7 @@ def test_roe3_engagement_direct():
 
 def test_changement_de_posture_annule_les_tirs_non_conformes():
     p, ids = doctrine(PostureROE.ROE_3_FEU_LIBRE)
+    connaitre(p, Camp.BLEU, "r1")                                # lot P0 : un tir exige une cible connue
     p.donner_ordre(Ordre("b1", "attaque", ids[Axial(5, 0)]))
     p.changer_posture_roe(PostureROE.ROE_1_SURVEILLANCE)
     assert "b1" not in p.ordres
@@ -261,6 +270,7 @@ def test_ihm_selecteur_roe_et_bandeau(tmp_path):
     assert "Violation ROE 1" in w.aide.bandeau_roe.text()
     w.roe_box.setCurrentIndex(2)                                 # ROE 3 en un clic
     assert w.partie.posture_roe == PostureROE.ROE_3_FEU_LIBRE
+    connaitre(w.partie, Camp.BLEU, "red1")                       # lot P0 : un tir exige une cible connue
     w._on_right(int(ids[1]), True)
     assert w.partie.ordres["blue0"].type == "attaque"
     assert "Conforme ROE" in w.aide.bandeau_roe.text()

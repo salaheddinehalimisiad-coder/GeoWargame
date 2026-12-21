@@ -3,7 +3,7 @@
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg?logo=python)](https://www.python.org/)
 [![GUI](https://img.shields.io/badge/GUI-PySide6%20%2F%20Qt6-green.svg?logo=qt)](https://www.qt.io/)
 [![GIS](https://img.shields.io/badge/GIS-GeoPandas%20%7C%20Rasterio-orange.svg)](https://geopandas.org/)
-[![Tests](https://img.shields.io/badge/Tests-167%20Passed-brightgreen.svg)](https://pytest.org/)
+[![Tests](https://img.shields.io/badge/Tests-pytest-brightgreen.svg)](https://pytest.org/)
 [![Doctrine](https://img.shields.io/badge/Doctrine-ANP%20%2F%20ROE-red.svg)]()
 [![SIAD](https://img.shields.io/badge/SIAD-Saaty%20AHP%20%2F%20What--If-purple.svg)]()
 
@@ -84,7 +84,6 @@ Waregame/
 │   │   ├── moteur/                 # Moteur de simulation (Partie, Combat, A*, ROE, Bilan)
 │   │   │   ├── aide_decision.py    # Algorithme AHP de Saaty et analyse What-If
 │   │   │   ├── roe.py              # Gestion des postures ROE (Surveillance, Riposte, Feu libre)
-│   │   │   ├── sous_systemes.py    # Modèle des 5 composants par véhicule
 │   │   │   ├── capteurs_overlay.py # Rayonnement capteurs, radar, drone, brouillage
 │   │   │   ├── rapport_rex.py      # Générateur de rapport REX HTML / SVG
 │   │   │   └── deplacement.py      # Pathfinding A* Risk-Aware
@@ -94,7 +93,7 @@ Waregame/
 │   │       ├── main_window.py      # Fenêtre principale et gestion des docks
 │   │       ├── aide_decision_widget.py # Cartes de décision Alpha/Bravo & Pré-tir
 │   │       └── style.py            # Charte graphique et feuilles de style QSS
-│   ├── tests/                      # Suite de validation automatisée (167 tests pytest)
+│   ├── tests/                      # Suite de validation automatisée (pytest)
 │   ├── lancer_solo.bat             # Lanceur local 1-clic
 │   ├── lancer_arbitre.bat          # Lanceur serveur Arbitre
 │   ├── lancer_bleu.bat             # Lanceur poste de commandement Bleu
@@ -123,21 +122,26 @@ pip install -r requirements.txt
 ### Lancement Rapide
 - **Mode Solo (Entraînement / Arbitre)** : Double-cliquer sur `lancer_solo.bat` ou exécuter :
   ```bash
-  python main.py --scenario scenarios/mookow2025.json
+  python main.py --scenario scenarios/bouclier_anp2025.json   # --scenario sans --role = mode solo
   ```
-- **Mode Réseau Local (3 Postes)** : Double-cliquer sur `launch_all_local.bat`.
+- **Multi-postes (3 PC)** : `lancer_al_qarar.bat` sur le PC Arbitre ; comptes et mots de passe obligatoires ;
+  échanges chiffrés (TLS sur le port 8765, page web des joueurs en HTTPS sur `https://IP-ARBITRE:8443`, après
+  import du certificat de l'Arbitre depuis `http://IP-ARBITRE:8080` et vérification de son empreinte SHA-256)
+  — voir `app/docs/GUIDE_RESEAU_3_PC.md`.
+- **Démonstration réseau sur un seul PC** : `launch_all_local.bat` (mode historique, 127.0.0.1 uniquement).
 
 ---
 
 ## 🧪 Validation & Tests
 
-La conformité de la simulation et du moteur SIAD est garantie par une suite de **167 tests unitaires** :
+La simulation, le SIAD, le réseau et la sécurité sont couverts par une suite pytest :
 
 ```bash
-cd app
-pytest tests/
-# ============================ 167 passed in 33s =============================
+python -m pytest          # depuis la racine du dépôt (pytest.ini) ou depuis app/
 ```
+
+Les tests qui nécessitent la carte `app/output/carte_wargame.gpkg` sont ignorés (« carte absente ») si elle
+n'est pas présente.
 
 ---
 

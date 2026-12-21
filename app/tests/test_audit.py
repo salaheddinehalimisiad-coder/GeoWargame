@@ -7,13 +7,16 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_partie import nouvelle
+from tests.test_partie import connaitre, nouvelle
 from wargame.moteur.partie import Ordre, Phase
 from wargame.moteur.roe import LigneArretDefinie, PostureROE, ViolationROE
 from wargame.moteur.unites import Camp, Unite
 from wargame.moteur.journal import TypeEvt
 from wargame.moteur.visibilite import Contact
 from wargame.sig.hexgrid import Axial
+from tests.outils_p0 import connexion_tls_brute, tls_de_test
+
+TLS_SERVEUR, TLS_CLIENT, _ = tls_de_test()
 
 APP = Path(__file__).parents[1]
 
@@ -149,7 +152,9 @@ def test_m3_protocole_ne_transmet_que_le_percu():
     r1 = p.unites["r1"]
     p.percu[Camp.BLEU].contacts["r1"] = Contact("r1", ids[Axial(4, 0)], 1, 1)
     msg = etat_percu_vers_message(p, Camp.BLEU, 0)
-    vu = next(u for u in msg["unites"] if u["id"] == "r1")
+    # lot P0 (Q2) : la piste porte un pseudonyme, jamais l'identifiant réel de l'unité
+    vu = next(u for u in msg["unites"] if u.get("contact"))
+    assert vu["id"] != "r1" and vu["id"].startswith("piste-")
     assert vu["hex_id"] == ids[Axial(4, 0)] != r1.hex_id
     assert vu["stats"] == {} and vu["sous_systemes"] == {} and vu["nom"] != r1.nom
     assert msg["roe"]["soumis"] is False
@@ -158,12 +163,12 @@ def test_m3_protocole_ne_transmet_que_le_percu():
 # ------------------------------------------------------------------ serveur (M2, M4, m1)
 def _serveur(p):
     from wargame.reseau.serveur import ServeurArbitre
-    s = ServeurArbitre(p, "127.0.0.1", 0)
+    s = ServeurArbitre(p, "127.0.0.1", 0, tls=TLS_SERVEUR)
     return s, s.demarrer()
 
 
 def _client(port, role):
-    c = socket.create_connection(("127.0.0.1", port))
+    c = connexion_tls_brute(port)
     c.sendall(json.dumps({"type": "hello", "role": role}).encode() + b"\n")
     f = c.makefile("r", encoding="utf-8")
     f.readline(); f.readline()                      # hello_ok + état initial
@@ -195,6 +200,7 @@ def test_m2_serveur_alerte_roe2_puis_autorisation():
     p, ids = nouvelle()
     p.camp_roe, p.posture_roe = Camp.BLEU, PostureROE.ROE_2_RIPOSTE_GRADUEE
     p.lad = LigneArretDefinie(axe="q", valeur=9, sens_hostile=-1)
+    connaitre(p, Camp.BLEU, "r1")                                # lot P0 : un tir exige une cible connue
     s, port = _serveur(p)
     try:
         c, f = _client(port, "bleu")
@@ -284,7 +290,7 @@ def test_c3_tir_combine_sur_unite_non_detectee(fenetre):
 def test_c4_fenetre_arbitre_reseau(fenetre):
     from wargame.reseau.serveur import ServeurArbitre
     w = fenetre
-    s = ServeurArbitre(w.partie, "127.0.0.1", 0)
+    s = ServeurArbitre(w.partie, "127.0.0.1", 0, tls=TLS_SERVEUR)
     w.serveur = s
     port = s.demarrer()
     try:

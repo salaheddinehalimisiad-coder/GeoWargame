@@ -1,5 +1,84 @@
 # Journal des modifications — SIAD, doctrine ANP et IHM C4ISR
 
+## Expirations répétées, forfait, double expiration et écran final
+
+- **Compteurs** : chaque camp a un compteur d'expirations pour toute la partie (une demande expirée = +1, une seule
+  fois ; ni la reconnaissance de l'alerte, ni une reconnexion, ni F5 ne le modifient). Il est remis à zéro au lancement
+  de chaque nouveau combat. Le camp voit son propre compteur, jamais celui de l'adversaire.
+- **2e expiration** : avertissement renforcé au camp et notification Arbitre « AVERTISSEMENT — DEUXIÈME EXPIRATION ».
+- **3e expiration** : forfait — victoire de l'adversaire, indépendante de la situation militaire. Si les deux camps
+  atteignent le seuil à la MÊME phase : DOUBLE FORFAIT, aucun vainqueur (prioritaire). Le résultat est prononcé une
+  seule fois par le serveur, transmis comme objet structuré (`resultat_final`, variantes `victory_forfeit`,
+  `defeat_forfeit`, `double_forfeit`) et ne peut plus être remplacé (ni par un arrêt manuel, ni par une requête).
+- **Double expiration** : si Bleu et Rouge expirent sans transmettre, la phase est clôturée automatiquement par le
+  mécanisme WEGO normal (`_resoudre_tour`), sans aucun ordre et sans considérer un camp comme ayant transmis ;
+  notification Arbitre « DOUBLE EXPIRATION DU DÉLAI ».
+- **Écran final** : plein écran (Qt et Web, même composant que l'alerte) — vert (victoire), rouge (défaite), ambre
+  (double forfait) ; bouton « J'AI PRIS CONNAISSANCE DU RÉSULTAT » (consultation horodatée, ne modifie rien). Aucune
+  reprise possible ; le résultat reste dans l'en-tête, le débriefing, le journal et le REX (section « Délais de
+  décision et forfait »).
+- **Arbitre** : notifications non bloquantes et horodatées ; menu Arbitrage ▸ « Registre des délais de décision »
+  (compteurs, heures d'expiration, transmission, reconnaissance, motif de fin).
+- **Limite** : compteurs et résultat vivent en mémoire dans le processus Arbitre — ils survivent aux reconnexions et
+  au F5, PAS à un redémarrage complet de l'Arbitre.
+
+## Audio français uniquement et délai de décision expiré
+
+- **Audio** : les 15 annonces historiques en arabe sont retirées (fichiers et références) ; toutes les annonces
+  vocales sont en français. Les 16 voix françaises sont des voix PROVISOIRES de synthèse (`voix/fr/provisoire/`,
+  hors dépôt, droits de redistribution non établis) remplaçables par des enregistrements humains
+  (`voix/fr/humain/`). Aucun repli ne peut charger un autre fichier.
+- **Expiration du délai** : à l'échéance du minuteur de l'Arbitre, la demande de décision des camps qui n'ont pas
+  transmis est close UNE fois et horodatée à l'heure du serveur (`moteur/delai_decision.py`). Le poste concerné
+  (Qt ou web) affiche l'alerte plein écran orange « ALERTE — DÉLAI DE DÉCISION EXPIRÉ », passe au statut
+  « DÉLAI EXPIRÉ — DÉCISION NON TRANSMISE » et ses actions de décision sont désactivées.
+- **Verrou serveur** : tout ordre reçu ensuite pour cette demande (Qt, web, appel direct à l'API, retransmission
+  après alerte ROE 2, message retardé ou répété) est refusé par un message neutre ; un ordre accepté avant
+  l'échéance garde son statut. Rien n'est jamais fabriqué : ni ordre, ni transmission, ni résolution automatique.
+- **Reconnaissance** : « J'AI PRIS CONNAISSANCE » est journalisé une seule fois (visible du camp et de l'Arbitre),
+  n'est pas une décision et ne lève pas le verrou. Après F5 ou reconnexion, l'état est reconstruit depuis
+  l'Arbitre : verrou conservé, alerte reconnue non rejouée, chrono non relancé.
+- **WEGO inchangé** : l'Arbitre n'est jamais bloqué et garde « FORCER LA RÉSOLUTION DU TOUR » ; le tour suivant
+  ouvre une nouvelle demande. En solo, l'alerte couvre la zone de travail sans masquer la console d'arbitrage.
+- **Limite** : l'état d'expiration vit en mémoire dans le processus de l'Arbitre. Il survit aux reconnexions des
+  postes et au F5, PAS à un redémarrage complet de l'Arbitre (la partie réseau en cours ne survit pas non plus).
+
+## Lot P0 — sécurité, fiabilité réseau, brouillard de guerre et SIAD réseau
+
+- **Comptes** : plus aucun mot de passe dans le code ; définition sur le poste Arbitre (premier lancement,
+  bouton 🔑 pour les joueurs) ; migration de l'ancien `config/comptes.json` (sauvegarde `.avant_v2`, changement
+  obligatoire) ; verrouillage par compte et par IP ; journal de sécurité sans secret.
+- **Connexions** : sessions à jeton (expiration, révocation, renouvellement), remplacement propre d'une connexion
+  du même compte, refus des connexions périmées, `hello` réservé à 127.0.0.1 et refusé en mode lobby ;
+  reconnexion du client Qt par jeton ; reprise web après F5 (`/api/resume`, `sessionStorage`), jeton dans
+  l'en-tête `X-Session` ; validation stricte des paramètres HTTP ; bandeau de perte de liaison côté web.
+- **Brouillard de guerre** : pistes pseudonymes, type révélé seulement si la piste est précise ; visibilité des
+  événements du journal (public / camp / arbitre) et texte propre au camp ; message ROE neutre pour le joueur.
+- **SIAD réseau** : carte de menace perçue commune au solo et aux postes réseau (`moteur/menace.py`) ;
+  aperçu d'attaque web réparé (contrat `cell_def`, champs de pertes) avec faisabilité (portée, ligne de vue).
+- **Corrections** : client Qt qui ne s'ouvrait plus (signal `itineraireApplique`) ; `_recevoir_ordres` sans partie ;
+  chrono de décision relancé à chaque résolution réseau et transmis aux joueurs ; `--scenario` seul = mode solo ;
+  script `test_bout_en_bout.py` sans exécution à l'import ; `pytest.ini` à la racine.
+
+- **Chiffrement (Q8)** : TLS obligatoire sur le TCP 8765 et HTTPS sur 8443 pour la page web des joueurs ;
+  autorité de certification locale créée par l'Arbitre (`config/tls/`, hors dépôt) ; page d'amorçage HTTP 8080
+  limitée au certificat public et à son empreinte ; import vérifié par empreinte dans le client Qt ; validation
+  des certificats jamais désactivée. Pare-feu : règles 8765 / 8443 / 8080 limitées au profil privé.
+- **Règle de tir (brouillard de guerre)** : un ordre de tir direct exige une piste du camp sur la cellule visée ;
+  le refus est identique que la cellule soit vide ou occupée.
+- **Chrono** : relancé une seule fois par résolution (plus de relance par diffusion), état « ordres transmis »
+  conservé après reconnexion, dépassements attribués au seul camp en retard.
+- **Plantage Qt** : la recherche Wi-Fi de la page de connexion ne touche plus l'interface depuis un fil.
+
+## Préparation de la démonstration (phase 2)
+
+- **P0-1** : un sous-système visé mal formé (`cible_systeme`) est refusé dans `protocole.dict_vers_ordre` et dans
+  `Partie.donner_ordre` ; il faisait échouer la résolution du tour (tour à moitié joué).
+- **P1-1** : sous ROE 2 (et pour la légitime défense), l'issue d'un ordre de tir — accepté ou alerte — se fonde sur
+  la piste du camp tireur, plus sur la position réelle de l'unité adverse ; elle ne révèle donc plus si une unité
+  se trouve réellement derrière une piste imprécise.
+- Documentation TLS et procédure 3 PC mises à jour (`GUIDE_RESEAU_3_PC.md`, `DOCUMENTATION_TECHNIQUE.md`).
+
 ## Doctrine opérationnelle ANP et règles d'engagement (ROE)
 
 - **`wargame/moteur/roe.py`** (nouveau) : `PostureROE` (ROE 1 / 2 / 3), `LigneArretDefinie` (droite hexagonale

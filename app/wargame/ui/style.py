@@ -144,6 +144,7 @@ QLabel#bop_bleu {{ font-family:{MONO}; font-weight:bold; color:{BLEU_AMI}; }}
 QLabel#bop_rouge {{ font-family:{MONO}; font-weight:bold; color:{ROUGE_HOSTILE}; }}
 QFrame#option_carte {{ background:{CANVAS}; border:1px solid {LINE_FORTE}; border-radius:6px; }}
 QFrame#option_carte[recommandee="true"] {{ border:1px solid {VERT_RADAR}; background:rgba(16,185,129,18); }}
+QFrame#option_carte[selectionnee="true"] {{ border:2px solid {CYAN}; }}
 QToolButton#icone {{ background:{SURFACE_2}; border:1px solid {LINE_FORTE}; border-radius:4px; padding:5px; }}
 QToolButton#icone:hover {{ border-color:{BLEU_AMI}; }}
 QListWidget#console {{ font-family:{MONO}; font-size:12px; background:#05080f; color:#a7f3d0; border:1px solid {LINE}; border-radius:4px; }}

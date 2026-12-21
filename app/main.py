@@ -1,12 +1,15 @@
 """Point d'entrée.
 
-Mode autonome (1 poste, comme avant) :
-    python main.py [carte.gpkg] [--scenario fichier.json]
+Sans argument : page de connexion (Arbitre ou joueur) puis salle de préparation multi-postes.
+
+Mode autonome (1 poste) — `--scenario` sans `--role` ouvre le mode solo :
+    python main.py [carte.gpkg] --scenario fichier.json
 
 Mode réseau multi-postes (Arbitre, Bleu, Rouge — même LAN/Wi-Fi, 1, 2 ou 3 PC) :
     python main.py --role arbitre --port 8765 --host 0.0.0.0 --scenario scenarios/mookow2025.json  [carte.gpkg]
-    python main.py --role bleu    --connect 192.168.1.50:8765
-    python main.py --role rouge   --connect 192.168.1.50:8765
+    python main.py --role bleu    --connect 127.0.0.1:8765     # mode historique SANS authentification :
+    python main.py --role rouge   --connect 127.0.0.1:8765     # réservé au poste local (launch_all_local.bat)
+    Sur plusieurs PC, utiliser la page de connexion (sans argument) : comptes et mots de passe obligatoires.
     python main.py --role solo    --scenario scenarios/mookow2025.json      # équivalent au mode autonome
 """
 import argparse
@@ -63,6 +66,17 @@ class _RelaisQt(QObject):
         f()
 
 
+def _contexte_tls_serveur(parent=None):
+    """Contexte TLS du poste Arbitre (AC locale créée au premier lancement, certificat couvrant ses adresses)."""
+    from wargame.reseau.tls import ErreurTLS, contexte_serveur
+    try:
+        return contexte_serveur()
+    except (ErreurTLS, OSError, ValueError) as exc:
+        QMessageBox.critical(parent, "Chiffrement TLS", f"Impossible de préparer le chiffrement TLS : {exc}\n\n"
+                             "Aucune connexion réseau non chiffrée n'est possible : l'Arbitre ne démarre pas.")
+        return None
+
+
 def _lancer_arbitre(app: QApplication, carte: Path | None, scenario: Path | None, host: str, port: int) -> int:
     from wargame.reseau.serveur import ServeurArbitre
 
@@ -75,12 +89,11 @@ def _lancer_arbitre(app: QApplication, carte: Path | None, scenario: Path | None
     # Toute action réseau sur la partie est rejouée dans le thread Qt (aucune modification concurrente
     # du moteur pendant que la fenêtre Arbitre le lit).
     relais = _RelaisQt(w)
-    serveur = ServeurArbitre(w.partie, host=host, port=port, executer=relais.appel.emit)
-    w.serveur = serveur
-    w.ia_rouge.setChecked(False)              # Rouge est un commandant humain en multi-postes
-    w.ia_rouge.setEnabled(False)
-    w.b_auto.setChecked(False)
-    w.b_auto.setEnabled(False)
+    tls = _contexte_tls_serveur(w)
+    if tls is None:
+        return 1
+    serveur = ServeurArbitre(w.partie, host=host, port=port, executer=relais.appel.emit, tls=tls)
+    w.brancher_serveur(serveur)               # Rouge humain, chrono relancé et transmis aux postes
     w._rafraichir()
     try:
         port_reel = serveur.demarrer()
@@ -96,9 +109,7 @@ def _lancer_arbitre(app: QApplication, carte: Path | None, scenario: Path | None
     balise = Balise(port_reel, lambda: {"ip": ip, "scenario": getattr(w, "nom_scenario", "partie"),
                                         "places": serveur.places_libres()})
     balise.demarrer()
-    print(f"Arbitre écoute sur {adresse}  (Bleu/Rouge : python main.py --role bleu --connect {adresse})")
-    w._reseau_dirty = False
-    serveur.sur_tour_resolu = lambda p: setattr(w, "_reseau_dirty", True)
+    print(f"Arbitre écoute sur {adresse}  (mode historique : postes Bleu/Rouge sur CE poste uniquement)")
     w.statusBar().showMessage(f"Arbitre écoute sur {adresse} — en attente des commandants Bleu et Rouge.")
     w.setWindowTitle(f"{w.windowTitle()} — Arbitre écoute sur {adresse}")
 
@@ -149,7 +160,19 @@ def _lancer_client(app: QApplication, carte: Path | None, role: str, connect: st
     except ValueError:
         QMessageBox.critical(None, "Connexion", "Format attendu pour --connect : hôte:port (ex. 192.168.1.50:8765)")
         return 1
-    w = ClientWindow(Path(carte), host, port, role)
+    from wargame.reseau.tls import ErreurTLS, ca_client_par_defaut, contexte_client
+    ca = ca_client_par_defaut()
+    try:
+        tls = contexte_client(ca) if ca else None
+    except ErreurTLS as exc:
+        tls, ca = None, None
+        QMessageBox.critical(None, "Chiffrement TLS", str(exc))
+    if tls is None:
+        QMessageBox.critical(None, "Chiffrement TLS",
+                             "Certificat de l'Arbitre introuvable (config/tls). Le mode historique n'est possible que "
+                             "sur le poste Arbitre lui-même ; sur un autre PC, utilisez la page de connexion.")
+        return 1
+    w = ClientWindow(Path(carte), host, port, role, tls=tls)
     w.show()
     return app.exec()
 
@@ -181,21 +204,34 @@ def _lancer_avec_login(app: QApplication, carte: Path | None, host: str, port: i
     if dlg.resultat_role == "arbitre":
         from wargame.reseau.web_joueur import ServeurWebJoueur
 
+        from wargame.reseau.tls import DOSSIER_TLS, FICHIER_CA, PORT_AMORCE, PORT_HTTPS
+        from wargame.reseau.web_joueur import ServeurAmorce
+
         w = MainWindow(carte)
         relais = _RelaisQt(w)
-        serveur = ServeurArbitre(None, host=host, port=port, executer=relais.appel.emit)
+        tls = _contexte_tls_serveur()
+        if tls is None:
+            return 1
+        serveur = ServeurArbitre(None, host=host, port=port, executer=relais.appel.emit, tls=tls)
         try:
             port_reel = serveur.demarrer()
         except OSError as exc:
             QMessageBox.critical(None, "Arbitre", f"Port {port} déjà utilisé : {exc}")
             return 1
-        web_srv = ServeurWebJoueur(serveur, carte_path=carte, host=host, port=8080)
+        web_srv = ServeurWebJoueur(serveur, carte_path=carte, host=host, port=PORT_HTTPS, tls=tls)
         try:
             port_web = web_srv.demarrer()
         except OSError:
-            web_srv = ServeurWebJoueur(serveur, carte_path=carte, host=host, port=0)
+            web_srv = ServeurWebJoueur(serveur, carte_path=carte, host=host, port=0, tls=tls)
             port_web = web_srv.demarrer()
         ip = adresse_ip_locale() if host in ("0.0.0.0", "", "::") else host
+        url_web = f"https://{ip}:{port_web}"
+        amorce = ServeurAmorce(DOSSIER_TLS / FICHIER_CA, url_web, host=host, port=PORT_AMORCE)
+        try:
+            port_amorce = amorce.demarrer()
+        except OSError:
+            amorce = ServeurAmorce(DOSSIER_TLS / FICHIER_CA, url_web, host=host, port=0)
+            port_amorce = amorce.demarrer()
         balise = Balise(port_reel, lambda: {
             "ip": ip,
             "scenario": getattr(w, "nom_scenario", "Lobby Arbitre"),
@@ -203,9 +239,11 @@ def _lancer_avec_login(app: QApplication, carte: Path | None, host: str, port: i
         })
         balise.demarrer()
 
-        lobby = LobbyArbitreDialog(serveur, ip, port_reel, port_web=port_web)
+        lobby = LobbyArbitreDialog(serveur, ip, port_reel, port_web=port_web, port_amorce=port_amorce,
+                                   empreinte=amorce.empreinte)
         if lobby.exec() != LobbyArbitreDialog.Accepted or not lobby.config_choisie:
             balise.arreter()
+            amorce.arreter()
             web_srv.arreter()
             serveur.arreter()
             return 0
@@ -214,6 +252,7 @@ def _lancer_avec_login(app: QApplication, carte: Path | None, host: str, port: i
         w.open_scenario(cfg["scenario_path"])
         if not w.partie:
             balise.arreter()
+            amorce.arreter()
             web_srv.arreter()
             serveur.arreter()
             return 1
@@ -224,18 +263,10 @@ def _lancer_avec_login(app: QApplication, carte: Path | None, host: str, port: i
         w.minuteur.demarrer()
         w._changer_roe(cfg["posture_roe"])
 
-        w.serveur = serveur
-        w.ia_rouge.setChecked(False)
-        w.ia_rouge.setEnabled(False)
-        w.b_auto.setChecked(False)
-        w.b_auto.setEnabled(False)
-        w._reseau_dirty = False
-        serveur.sur_tour_resolu = lambda p: setattr(w, "_reseau_dirty", True)
+        w.brancher_serveur(serveur)            # Rouge humain, chrono relancé et transmis aux postes
         serveur.lancer_combat(w.partie, getattr(w, "nom_scenario", ""))
         w._rafraichir()
 
-        adresse = f"{ip}:{port_reel}"
-        url_web = f"http://{ip}:{port_web}"
         w.setWindowTitle(f"{w.windowTitle()} — Arbitre ({url_web})")
         minuteur = QTimer(w)
 
@@ -254,6 +285,7 @@ def _lancer_avec_login(app: QApplication, carte: Path | None, host: str, port: i
         w.show()
         code = app.exec()
         balise.arreter()
+        amorce.arreter()
         web_srv.arreter()
         serveur.arreter()
         return code
@@ -279,12 +311,16 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Al Qarar — entraînement à la prise de décision")
     ap.add_argument("carte", nargs="?", type=Path, help="carte hexagonale (.gpkg)")
     ap.add_argument("--scenario", type=Path, help="scénario (.json) — Arbitre/solo uniquement")
-    ap.add_argument("--role", choices=("login", "solo", "arbitre", "bleu", "rouge"), default="login",
-                    help="login (défaut : connexion + lobby 3 PC) | solo | arbitre | bleu/rouge")
+    ap.add_argument("--role", choices=("login", "solo", "arbitre", "bleu", "rouge"), default=None,
+                    help="login (défaut : connexion + lobby 3 PC ; solo si --scenario est donné) | solo | arbitre "
+                         "| bleu/rouge (mode historique, poste local uniquement)")
     ap.add_argument("--host", default="0.0.0.0", help="adresse d'écoute de l'Arbitre (défaut : toutes)")
     ap.add_argument("--port", type=int, default=8765, help="port TCP de l'Arbitre")
     ap.add_argument("--connect", metavar="HOTE:PORT", help="adresse de l'Arbitre (mode bleu/rouge)")
     a = ap.parse_args()
+    if a.role is None:
+        # `--scenario` seul ouvre directement la partie (mode solo) au lieu d'être ignoré par la page de connexion
+        a.role = "solo" if a.scenario else "login"
 
     _identite_windows()
     app = QApplication(sys.argv)

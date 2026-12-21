@@ -68,6 +68,11 @@
   .pill.ok { background: #14532d; color: #86efac; border-color: #22c55e; }
   .pill.wait { background: #78350f; color: #fde68a; border-color: #f59e0b; }
   .pill.roe { background: #1e3a8a; color: #bfdbfe; border-color: #3b82f6; }
+  .pill.urgent { background: #7c2d12; color: #fed7aa; border-color: #f97316; }
+  .net-banner {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 50; padding: 8px 14px; text-align: center;
+    background: #7f1d1d; color: #fecaca; border-bottom: 1px solid #f87171; font-size: 13px; font-weight: 600;
+  }
   .spacer { flex: 1; }
   select.top-sel {
     background: var(--card); color: var(--text); border: 1px solid var(--border);
@@ -152,10 +157,60 @@
     padding: 22px 24px; width: 430px; max-width: 92vw; box-shadow: 0 24px 60px rgba(0,0,0,0.65);
   }
   .modal-box h3 { margin: 0 0 10px; color: #f8fafc; }
+  /* tableau de bord des résultats : au-dessus de l'écran final, plus large, défilant */
+  .modal-bg.resultats { z-index: 10002; }
+  .modal-bg.resultats .modal-box { width: 860px; max-height: 88vh; overflow: auto; }
   .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+/* ---- alerte plein écran : délai de décision expiré (état fourni par l'Arbitre) ---- */
+#overlay-delai { position: fixed; inset: 0; z-index: 10000; display: flex; align-items: center; justify-content: center;
+  background: rgba(232, 112, 16, 0.58); -webkit-backdrop-filter: blur(10px) saturate(120%);
+  backdrop-filter: blur(10px) saturate(120%); animation: apparitionDelai .32s ease-out; }
+#overlay-delai.hidden { display: none; }
+@keyframes apparitionDelai { from { opacity: 0; transform: scale(1.02); } to { opacity: 1; transform: none; } }
+#overlay-delai .carte { max-width: 860px; margin: 24px; padding: 36px 48px; text-align: center; color: #fff7ed;
+  background: rgba(28, 14, 2, 0.62); border: 1px solid rgba(255, 214, 170, 0.55); border-radius: 20px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45); }
+#overlay-delai .icone { font-size: 72px; color: #fdba74; line-height: 1; }
+#overlay-delai h1 { font-size: 30px; font-weight: 800; letter-spacing: 1px; margin: 14px 0 8px; }
+#overlay-delai h2 { font-size: 20px; font-weight: 700; color: #fed7aa; margin: 0 0 14px; }
+#overlay-delai p { font-size: 17px; line-height: 1.45; margin: 6px 0; }
+#overlay-delai button { margin-top: 22px; background: #fff7ed; color: #9a3412; font-size: 18px; font-weight: 800;
+  border: none; border-radius: 10px; padding: 14px 28px; cursor: pointer; }
+#overlay-delai button:disabled { background: #fed7aa; color: #7c2d12; cursor: default; }
+.pill.expire { background: #7c2d12; color: #ffedd5; border-color: #fb923c; }
+/* ---- écran final de résultat (forfait) : variantes pilotées par l'objet de résultat de l'Arbitre ---- */
+#overlay-resultat { position: fixed; inset: 0; z-index: 10001; display: flex; align-items: center;
+  justify-content: center; -webkit-backdrop-filter: blur(12px) saturate(120%); backdrop-filter: blur(12px) saturate(120%);
+  animation: apparitionDelai .4s ease-out; --accent: #86efac; --sous: #bbf7d0; --bouton: #14532d; }
+#overlay-resultat.hidden { display: none; }
+#overlay-resultat.vert { background: rgba(22, 140, 74, 0.58); --accent: #86efac; --sous: #bbf7d0; --bouton: #14532d; }
+#overlay-resultat.rouge { background: rgba(176, 30, 36, 0.58); --accent: #fca5a5; --sous: #fecaca; --bouton: #7f1d1d; }
+#overlay-resultat.ambre { background: rgba(202, 138, 4, 0.58); --accent: #fcd34d; --sous: #fde68a; --bouton: #78350f; }
+#overlay-resultat .carte { max-width: 880px; margin: 24px; padding: 36px 48px; text-align: center; color: #fff7ed;
+  background: rgba(10, 10, 10, 0.62); border: 1px solid var(--accent); border-radius: 20px;
+  animation: haloResultat 1.8s ease-in-out infinite; }
+@keyframes haloResultat { 0%, 100% { box-shadow: 0 0 30px var(--accent); } 50% { box-shadow: 0 0 70px var(--accent); } }
+#overlay-resultat .icone { font-size: 72px; color: var(--accent); line-height: 1; }
+#overlay-resultat h1 { font-size: 32px; font-weight: 800; letter-spacing: 1px; margin: 14px 0 8px; }
+#overlay-resultat h2 { font-size: 20px; font-weight: 700; color: var(--sous); margin: 0 0 14px; }
+#overlay-resultat p { font-size: 17px; line-height: 1.45; margin: 6px 0; }
+#overlay-resultat ul { list-style: none; padding: 0; margin: 14px 0 0; font-size: 15px; color: #f5f5f4; }
+#overlay-resultat button { margin-top: 22px; background: #fff7ed; color: var(--bouton); font-size: 18px;
+  font-weight: 800; border: none; border-radius: 10px; padding: 14px 28px; cursor: pointer; }
+#overlay-resultat button:disabled { background: var(--sous); cursor: default; }
+#overlay-resultat button.secondaire { background: transparent; color: var(--accent); border: 2px solid var(--accent);
+  font-size: 16px; padding: 10px 24px; }
+#btn-resultats-hdr { cursor: pointer; }
+.tbl-resultats { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 10px; }
+.tbl-resultats th, .tbl-resultats td { padding: 5px 8px; border-bottom: 1px solid #1f2937; text-align: left; }
+.tbl-resultats tr.section td { color: #22d3ee; font-weight: 700; text-transform: uppercase; padding-top: 10px; }
+.cartes-resultats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; }
+.cartes-resultats div { background: #111827; border: 1px solid #1f2937; border-radius: 8px; padding: 8px; }
+.cartes-resultats small { color: #9ca3af; display: block; } .cartes-resultats b { font-size: 16px; }
 </style>
 </head>
 <body>
+<div id="net-banner" class="net-banner hidden" role="alert">Liaison avec l'Arbitre interrompue — nouvelle tentative en cours. La transmission des ordres est suspendue.</div>
 
 <!-- 1. LOGIN SCREEN -->
 <section id="login-screen" class="center-screen">
@@ -190,7 +245,11 @@
   <header class="topbar">
     <span id="hdr-role" class="brand">Al Qarar</span>
     <span id="hdr-clock" class="pill">TOUR —</span>
+    <span id="hdr-delai" class="pill hidden" title="Temps restant pour décider (fixé par l'Arbitre)"></span>
+    <button id="btn-son" class="btn" title="Alerte sonore du chronomètre de décision (30 s)">🔔 Alerte</button>
+    <input id="vol-son" type="range" min="0" max="100" value="70" style="width:70px" title="Volume de l'alerte sonore du chronomètre">
     <span id="hdr-status" class="pill wait">En attente…</span>
+    <span id="btn-resultats-hdr" class="pill hidden" title="Tableau de bord des résultats du combat">📊 Résultats du combat</span>
     <span id="hdr-roe" class="pill roe hidden"></span>
     <div class="spacer"></div>
     <select id="sel-mode" class="top-sel" title="Couche cartographique">
@@ -241,6 +300,30 @@
   </div>
 </section>
 
+<!-- ALERTE : DÉLAI DE DÉCISION EXPIRÉ -->
+<div id="overlay-delai" class="hidden" role="alertdialog" aria-modal="true" aria-labelledby="overlay-delai-titre">
+  <div class="carte">
+    <div class="icone">⚠</div>
+    <h1 id="overlay-delai-titre">ALERTE — DÉLAI DE DÉCISION EXPIRÉ</h1>
+    <h2>LE DÉLAI DE DÉCISION EST ÉCOULÉ</h2>
+    <p>Aucune action n'a été enregistrée dans le délai imparti.</p>
+    <p>Votre décision est toujours attendue. Veuillez traiter cette demande immédiatement.</p>
+    <button id="btn-ack-delai">J'AI PRIS CONNAISSANCE</button>
+  </div>
+</div>
+
+<!-- ÉCRAN FINAL DE RÉSULTAT (FORFAIT) -->
+<div id="overlay-resultat" class="hidden" role="alertdialog" aria-modal="true" aria-labelledby="resultat-titre">
+  <div class="carte">
+    <div class="icone" id="resultat-icone">✔</div>
+    <h1 id="resultat-titre"></h1>
+    <h2 id="resultat-sous-titre"></h2>
+    <p id="resultat-texte"></p>
+    <ul id="resultat-details"></ul>
+    <button id="btn-voir-resultats">VOIR LES RÉSULTATS DU COMBAT</button>
+  </div>
+</div>
+
 <!-- MODAL -->
 <div id="modal-bg" class="modal-bg hidden">
   <div class="modal-box">
@@ -260,7 +343,33 @@ const state = {
   cam: { x: 0, y: 0, scale: 1 }, dragging: false, dragStart: null,
   icons: {}, pollTimer: null, polling: false, matchEntered: false, finAnnoncee: false,
   journalCount: 0,
+  pollErrors: 0, connexionOk: true, delaiFin: null, delaiFige: null, delaiTimer: null,
 };
+
+// ---------------- SESSION (jeton en sessionStorage : survit à F5, effacé à la fermeture de l'onglet) ----------------
+const CLE_JETON = "alqarar.jeton";
+function saveToken(t) { try { sessionStorage.setItem(CLE_JETON, t); } catch (e) {} }
+function loadToken() { try { return sessionStorage.getItem(CLE_JETON); } catch (e) { return null; } }
+function clearToken() { try { sessionStorage.removeItem(CLE_JETON); } catch (e) {} }
+
+function sessionPerdue(message) {
+  if (state.pollTimer) clearInterval(state.pollTimer);
+  state.pollTimer = null;
+  state.token = null;
+  clearToken();
+  setConnexion(true);
+  $("game-screen").classList.add("hidden");
+  $("wait-screen").classList.add("hidden");
+  $("login-screen").classList.remove("hidden");
+  $("login-err").textContent = message || "Session expirée — reconnectez-vous.";
+}
+
+function setConnexion(ok) {
+  state.connexionOk = ok;
+  $("net-banner").classList.toggle("hidden", ok);
+  $("btn-submit").disabled = !(ok && state.etat && state.etat.en_attente_ordres && !state.etat.ordres_transmis
+                               && !state.finAnnoncee && !state.verrouExpiration);
+}
 
 const TERRAIN_COLORS = {
   default: "#8c826b", plaine: "#9eb37c", foret: "#4d7c4a", bois: "#638f59",
@@ -278,9 +387,18 @@ for (const [k, f] of Object.entries(ICON_MAP)) {
 
 const $ = id => document.getElementById(id);
 async function api(path, body = null) {
-  const opts = body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {};
+  // le jeton circule dans l'en-tête X-Session, jamais dans l'URL
+  const headers = { "Content-Type": "application/json" };
+  if (state.token) headers["X-Session"] = state.token;
+  const opts = body ? { method: "POST", headers, body: JSON.stringify(body) } : { headers };
   const r = await fetch(path, opts);
-  return r.json();
+  let data;
+  try { data = await r.json(); } catch (e) { data = { ok: false, erreur: "Réponse invalide de l'Arbitre." }; }
+  if (r.status === 401 && state.token && path !== "/api/login" && path !== "/api/resume") {
+    sessionPerdue(data.erreur === "Session expirée." ? "Session expirée ou ouverte sur un autre poste — reconnectez-vous." : data.erreur);
+  }
+  data._status = r.status;
+  return data;
 }
 
 // ---------------- TABS ----------------
@@ -310,6 +428,8 @@ async function doLogin() {
     const res = await api("/api/login", { identifiant, mot_de_passe, pc_nom: navigator.platform || "Navigateur" });
     if (!res.ok) { $("login-err").textContent = res.erreur || "Connexion refusée."; return; }
     state.token = res.token; state.identifiant = res.identifiant; state.camp = res.camp;
+    saveToken(res.token);
+    $("inp-pass").value = "";
     $("login-screen").classList.add("hidden");
     $("wait-screen").classList.remove("hidden");
     updateWaitCamp(res.camp);
@@ -323,7 +443,8 @@ async function doLogin() {
 
 $("btn-logout").onclick = async () => {
   if (state.pollTimer) clearInterval(state.pollTimer);
-  if (state.token) await api("/api/logout", { token: state.token }).catch(() => {});
+  if (state.token) await api("/api/logout", {}).catch(() => {});
+  clearToken();
   location.reload();
 };
 
@@ -344,14 +465,18 @@ async function pollOnce() {
   if (!state.token || state.polling) return;
   state.polling = true;
   try {
-    const res = await api(`/api/poll?token=${encodeURIComponent(state.token)}&since=${state.since}`);
+    const res = await api(`/api/poll?since=${state.since}`);
+    state.pollErrors = 0;
+    if (!state.connexionOk) setConnexion(true);     // reprise confirmée par une réponse de l'Arbitre
     if (!res.ok) return;
     state.since = res.since;
     if (res.camp !== undefined) { state.camp = res.camp; updateWaitCamp(res.camp); }
     for (const ev of res.events) await handleEvent(ev);
     if (res.match_started && !state.matchEntered) await enterGameScreen();
   } catch (err) {
-    console.error("pollOnce error:", err);
+    // erreur réseau : bandeau visible et transmission suspendue après deux échecs consécutifs
+    state.pollErrors++;
+    if (state.pollErrors >= 2 && state.connexionOk) setConnexion(false);
   } finally {
     state.polling = false;
   }
@@ -360,7 +485,7 @@ async function pollOnce() {
 async function enterGameScreen() {
   if (state.matchEntered) return;
   if (!state.carte) {
-    const c = await api(`/api/carte?token=${encodeURIComponent(state.token)}`);
+    const c = await api(`/api/carte`);
     if (!c.ok) throw new Error(c.erreur || "Impossible de charger la carte");
     state.carte = c;
     state.cellById = Object.fromEntries(c.cells.map(x => [x.id, x]));
@@ -389,11 +514,14 @@ async function handleEvent(ev) {
     $("hdr-status").textContent = "Ordres transmis — attente adversaire…";
     $("hdr-status").className = "pill wait";
   } else if (t === "ordres_refuses") {
+    if (ev.en_attente) relancerDelai();                     // autorisation ROE 2 attendue : non transmis
     await handleRefusedOrders(ev);
   } else if (t === "erreur") {
+    relancerDelai();
     addJournal(`⚠ ${ev.message}`, "#f87171");
     switchTab("journal");
   } else if (t === "match_terminated") {
+    alarmeAnnuler(alarme);
     if (!state.finAnnoncee) {
       state.finAnnoncee = true;
       $("btn-submit").disabled = true;
@@ -410,10 +538,18 @@ function applyPerceivedState(msg) {
   state.etat = msg;
   if (nouveauTour) { state.orders = {}; state.routePreview = []; }
   $("hdr-clock").textContent = `TOUR ${String(msg.tour).padStart(2, "0")}/${String(msg.tour_max).padStart(2, "0")} · ${msg.heure}`;
-  const enAttente = !!msg.en_attente_ordres;
-  $("btn-submit").disabled = !enAttente;
-  $("hdr-status").textContent = enAttente ? "En attente de vos ordres" : "Attente de résolution…";
+  const transmis = !!msg.ordres_transmis;                 // conservé par l'Arbitre après une reconnexion
+  const enAttente = !!msg.en_attente_ordres && !transmis;
+  $("btn-submit").disabled = !enAttente || !state.connexionOk;
+  majDelai(msg);
+  const session = sessionObserver(sessions, msg.tour, !!msg.termine);
+  alarmeSynchroniser(alarme, `${session}|${msg.tour}|${msg.phase}|${state.camp}`, msg.delai_restant_s,
+                     enAttente && !msg.termine);
+  $("hdr-status").textContent = enAttente ? "En attente de vos ordres"
+    : (transmis ? "Ordres transmis — attente adversaire…" : "Attente de résolution…");
   $("hdr-status").className = enAttente ? "pill ok" : "pill wait";
+  appliquerExpiration(msg);
+  appliquerResultat(msg);
 
   const roe = msg.roe || {};
   if (roe.soumis) {
@@ -428,7 +564,8 @@ function applyPerceivedState(msg) {
   for (const e of msg.journal || []) {
     const col = e.message.includes("ROE") || e.message.includes("refus") ? "#fbbf24"
               : (e.type === "engagement" || e.type === "perte" ? "#f87171" : "#cbd5e1");
-    addJournal(`[T${String(e.tour).padStart(2,"0")}·${e.phase.slice(0,4).toUpperCase()}] ${e.message}`, col);
+    const etiq = (msg.tour_max && e.tour > msg.tour_max) ? "FIN" : "T" + String(e.tour).padStart(2, "0");
+    addJournal(`[${etiq}·${e.phase.slice(0,4).toUpperCase()}] ${e.message}`, col);
   }
   renderUnitList();
   renderSelectedUnit();
@@ -519,7 +656,7 @@ function renderSelectedUnit() {
     </div>`;
 
   $("btn-veille").onclick = () => {
-    if (!state.etat?.en_attente_ordres) return;
+    if (!state.etat?.en_attente_ordres || verrouExpiration()) return;
     if (o && o.type === "veille") delete state.orders[u.id];
     else state.orders[u.id] = { unite_id: u.id, type: "veille", cible_hex: null };
     state.routePreview = [];
@@ -529,6 +666,7 @@ function renderSelectedUnit() {
   };
   if (o) {
     $("btn-cancel-ord").onclick = () => {
+      if (verrouExpiration()) return;
       delete state.orders[u.id];
       state.routePreview = [];
       renderUnitList();
@@ -538,9 +676,337 @@ function renderSelectedUnit() {
   }
 }
 
-$("btn-submit").onclick = async () => {
+// <alarme-chrono> — logique PURE de l'alarme du chronomètre (aucun DOM, aucun son : testée hors navigateur).
+// Mêmes règles que wargame/ui/alarme_chrono.py : le temps restant reçu de l'Arbitre est l'autorité ; recalage à
+// chaque état ; seuils joués une seule fois par (partie, tour, phase, camp) ; seuils déjà dépassés à la première
+// synchronisation (début de phase, rechargement, reconnexion) marqués passés SANS être joués ; annulation à la
+// transmission, à la résolution et en fin de partie ; plusieurs seuils échus : seul le plus urgent est joué.
+const SEUILS_CHRONO = [30, 15, 10, 5, 0];
+function creerAlarme(seuils, horloge) {
+  return { seuils: [...new Set(seuils)].sort((a, b) => b - a), horloge,
+           cle: null, echeance: null, traites: new Set(), closes: new Set() };
+}
+function alarmeSynchroniser(a, cle, restant, actif) {
+  if (!actif || restant === null || restant === undefined) {
+    if (cle !== null && cle === a.cle) a.closes.add(cle);
+    a.cle = null; a.echeance = null;
+    return;
+  }
+  if (a.closes.has(cle)) return;
+  restant = Math.max(0, Number(restant));
+  if (cle !== a.cle) {
+    for (const s of a.seuils) if (s > restant) a.traites.add(cle + "#" + s);
+    if (a.cle !== null) a.closes.add(a.cle);
+  }
+  a.cle = cle;
+  a.echeance = a.horloge() + restant * 1000;
+}
+function alarmeAnnuler(a) { alarmeSynchroniser(a, a.cle, null, false); }
+function alarmeSeuilAJouer(a) {
+  if (a.echeance === null) return null;
+  const r = Math.max(0, (a.echeance - a.horloge()) / 1000);
+  const echus = a.seuils.filter(s => r <= s && !a.traites.has(a.cle + "#" + s));
+  if (!echus.length) return null;
+  for (const s of echus) a.traites.add(a.cle + "#" + s);
+  const seuil = Math.min(...echus);
+  if (seuil === 0) { a.closes.add(a.cle); a.cle = null; a.echeance = null; }
+  return seuil;
+}
+function creerSessions() { return { numero: 0, dernierTour: null, terminee: false }; }
+function sessionObserver(s, tour, termine) {
+  if (s.dernierTour !== null && (tour < s.dernierTour || (s.terminee && !termine))) s.numero += 1;
+  s.dernierTour = tour; s.terminee = !!termine;
+  return s.numero;
+}
+// </alarme-chrono>
+
+// ---------------- SON : alarme ORIGINALE synthétisée dans le navigateur (aucun fichier, aucune ressource réseau) ----
+// Motif des 30 s (lot 1, en validation) : « tic-tac » d'horloge puis carillon fa – si bémol – do, comme
+// wargame/assets/sfx/chrono/chrono_30.wav (scripts/generer_sons.py). Les autres seuils restent silencieux tant que
+// leurs sons ne sont pas validés.
+const CLE_SON = "alqarar.son";
+const son = { alertes: true, volume: 0.7, ctx: null };
+try { Object.assign(son, JSON.parse(localStorage.getItem(CLE_SON) || "{}")); } catch (e) {}
+son.ctx = null;
+function sauverSon() { try { localStorage.setItem(CLE_SON, JSON.stringify({ alertes: son.alertes, volume: son.volume })); } catch (e) {} }
+function contexteAudio() {
+  // le navigateur n'autorise le son qu'après un geste de l'utilisateur : contexte créé / repris à ce moment
+  if (!son.ctx) {
+    const C = window.AudioContext || window.webkitAudioContext;
+    if (!C) return null;
+    try { son.ctx = new C(); } catch (e) { return null; }
+  }
+  if (son.ctx.state === "suspended") son.ctx.resume().catch(() => {});
+  return son.ctx;
+}
+["pointerdown", "keydown"].forEach(t => document.addEventListener(t, () => contexteAudio(), { passive: true }));
+function noteCarillon(ctx, sortie, t0, freq, gain, duree) {
+  for (const [k, a] of [[1, 1], [2.76, 0.42], [5.4, 0.2], [8.93, 0.08]]) {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.value = freq * k;
+    g.gain.setValueAtTime(0, t0);
+    g.gain.linearRampToValueAtTime(gain * a, t0 + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + duree / Math.sqrt(k));
+    o.connect(g); g.connect(sortie); o.start(t0); o.stop(t0 + duree + 0.05);
+  }
+}
+function tic(ctx, sortie, t0, freq, gain) {
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = "triangle"; o.frequency.value = freq;
+  g.gain.setValueAtTime(gain, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.045);
+  o.connect(g); g.connect(sortie); o.start(t0); o.stop(t0 + 0.06);
+}
+function jouerAlerteChrono(seuil) {
+  if (seuil !== 30 || !son.alertes || son.volume <= 0) return false;
+  const ctx = contexteAudio();
+  if (!ctx || ctx.state !== "running") return false;          // pas de périphérique ou son non autorisé : silence
+  const sortie = ctx.createGain(); sortie.gain.value = 0.35 * son.volume; sortie.connect(ctx.destination);
+  const t = ctx.currentTime + 0.02;
+  tic(ctx, sortie, t, 2300, 0.6); tic(ctx, sortie, t + 0.16, 1900, 0.6);
+  noteCarillon(ctx, sortie, t + 0.34, 698.46, 0.30, 0.45);
+  noteCarillon(ctx, sortie, t + 0.50, 932.33, 0.33, 0.45);
+  noteCarillon(ctx, sortie, t + 0.66, 1046.5, 0.38, 0.60);
+  return true;
+}
+const alarme = creerAlarme(SEUILS_CHRONO, () => Date.now());
+const sessions = creerSessions();
+setInterval(() => { const s = alarmeSeuilAJouer(alarme); if (s !== null) jouerAlerteChrono(s); }, 150);
+function majBoutonSon() {
+  $("btn-son").textContent = son.alertes ? "🔔 Alerte" : "🔕 Alerte";
+  $("btn-son").classList.toggle("btn-primary", son.alertes);
+  $("vol-son").value = Math.round(son.volume * 100);
+}
+$("btn-son").onclick = () => { son.alertes = !son.alertes; sauverSon(); majBoutonSon(); contexteAudio(); };
+$("vol-son").oninput = (e) => { son.volume = Number(e.target.value) / 100; sauverSon(); };
+majBoutonSon();
+
+// <expiration-delai> — logique PURE (testée hors navigateur) : l'état vient de l'Arbitre (source de vérité).
+// Verrou si la demande de décision de CE camp, pour le tour et la phase EN COURS, est expirée (et la partie en cours) ;
+// alerte plein écran tant que cette expiration n'a pas été reconnue. Rien n'est conservé localement.
+const STATUT_VERROU = "DÉLAI EXPIRÉ — DÉCISION NON TRANSMISE";
+function etatExpiration(msg) {
+  const dd = msg && msg.demande_decision;
+  const expiree = !!(dd && dd.expiree && dd.tour === msg.tour && dd.phase === msg.phase && !msg.termine);
+  // alerte : dernière expiration non reconnue (même d'une phase déjà close) ; à défaut, la demande en cours
+  if (msg && "alerte_expiration" in msg) {
+    const al = msg.alerte_expiration;
+    const alerte = !!al && !msg.termine;
+    return { verrou: expiree, alerte, id: alerte ? al.id : (expiree ? dd.id : null) };
+  }
+  return { verrou: expiree, alerte: expiree && !dd.reconnue, id: expiree ? dd.id : null };
+}
+// </expiration-delai>
+
+// <resultat-final> — logique PURE (testée hors navigateur), miroir de overlay_alerte.textes_resultat (Qt) :
+// la variante vient de l'Arbitre ; rien n'est déduit d'un texte ou d'une couleur.
+function textesResultat(res) {
+  const NOMS = { blue: "Bleu", red: "Rouge" };
+  const v = res.variante, cpt = res.compteurs || {}, forfaits = res.forfaits || [];
+  const fin = String(res.fin_a || "").replace("T", " ").slice(0, 19);
+  const nomV = res.vainqueur ? `CAMP ${NOMS[res.vainqueur].toUpperCase()}` : "";
+  const f0 = forfaits[0];
+  if (v === "double_forfeit") {
+    return { palette: "ambre", icone: "⚖", titre: "DOUBLE FORFAIT", sous_titre: "AUCUN VAINQUEUR",
+      texte: "Les deux camps ont atteint le seuil de trois expirations pendant la même phase de décision.",
+      details: [`Bleu : ${cpt.blue || 0} expirations`, `Rouge : ${cpt.red || 0} expirations`,
+                "Résultat : partie terminée sans vainqueur", `Fin de partie : ${fin}`] };
+  }
+  const details = [`Camp vainqueur : ${nomV}`, `Camp déclaré forfait : CAMP ${(NOMS[f0] || f0 || "").toUpperCase()}`,
+                   `Motif : ${res.motif || ""}`, `Expirations du camp forfait : ${cpt[f0] || 0}`, `Fin de partie : ${fin}`];
+  if (v === "victory_forfeit") {
+    return { palette: "vert", icone: "✔", titre: "VICTOIRE PAR FORFAIT", sous_titre: "VOTRE CAMP EST DÉCLARÉ VAINQUEUR",
+      texte: "Le camp adverse a atteint trois expirations de délai de décision pendant cette partie.", details };
+  }
+  return { palette: "rouge", icone: "✖", titre: "DÉFAITE PAR FORFAIT", sous_titre: "VOTRE CAMP A ATTEINT TROIS EXPIRATIONS",
+    texte: "Votre camp n'a pas transmis ses décisions dans les délais requis à trois reprises pendant cette partie.",
+    details };
+}
+// Tableau de bord des résultats (HTML échappé) — données de l'Arbitre, filtrées pour ce camp
+function echapper(s) {
+  return String(s === null || s === undefined ? "" : s).replace(/[&<>"']/g,
+    c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+}
+function tableauResultatsHtml(res) {
+  const NOMS = { blue: "Bleu", red: "Rouge" };
+  const t = textesResultat(res), b = res.bilan || {}, cpt = res.compteurs || b.expirations || {};
+  const cols = b.colonnes || { blue: "Bleu", red: "Rouge" };
+  const cartes = [["Vainqueur", res.vainqueur ? `Camp ${NOMS[res.vainqueur]}` : "Aucun"],
+    ["Expirations Bleu", cpt.blue || 0], ["Expirations Rouge", cpt.red || 0], ["Tours joués", b.tours || "—"],
+    ["Heure de fin (simulée)", b.heure || "—"], ["Fin de partie", String(res.fin_a || "").replace("T", " ").slice(0, 19)]];
+  let h = `<p><b>${echapper(t.icone)} ${echapper(t.titre)}</b> — ${echapper(t.sous_titre)}</p><p>${echapper(res.motif)}</p>`;
+  h += `<div class="cartes-resultats">${cartes.map(([l, v]) => `<div><small>${echapper(l)}</small><b>${echapper(v)}</b></div>`).join("")}</div>`;
+  h += `<table class="tbl-resultats"><tr><th>Indicateur</th><th>${echapper(cols.blue)}</th><th>${echapper(cols.red)}</th><th>Période</th></tr>`;
+  for (const s of (b.sections || [])) {
+    h += `<tr class="section"><td colspan="4">${echapper(s.titre)}</td></tr>`;
+    for (const l of s.lignes) h += `<tr><td>${echapper(l.libelle)}</td><td>${echapper(l.blue)}</td><td>${echapper(l.red)}</td><td>${echapper(l.periode)}</td></tr>`;
+  }
+  h += "</table>";
+  if (b.vue) h += `<p style="color:#9ca3af;font-size:12px">Colonne adverse : seules les pertes constatées par vos forces sont connues (brouillard de guerre).</p>`;
+  return h;
+}
+// </resultat-final>
+function voirResultats() {
+  const res = state.etat && state.etat.resultat_final;
+  if (!res) return;
+  $("modal-bg").classList.add("resultats");
+  showModal("Résultats du combat", tableauResultatsHtml(res), [{ label: "Fermer", cls: "btn-primary",
+    cb: () => { $("modal-bg").classList.remove("resultats"); closeModal(); } }]);
+}
+$("btn-voir-resultats").onclick = () => voirResultatsEtConsulter();
+$("btn-resultats-hdr").onclick = voirResultats;
+
+function appliquerResultat(msg) {
+  const res = msg.resultat_final, ov = $("overlay-resultat");
+  $("btn-resultats-hdr").classList.toggle("hidden", !res);
+  if (!res) { ov.classList.add("hidden"); return; }
+  state.verrouExpiration = true;                             // partie terminée : plus aucune décision
   $("btn-submit").disabled = true;
-  await api("/api/submit_orders", { token: state.token, ordres: Object.values(state.orders) });
+  alarmeAnnuler(alarme);
+  $("overlay-delai").classList.add("hidden");
+  const t = textesResultat(res);
+  $("hdr-status").textContent = "■ PARTIE TERMINÉE — " + t.titre;
+  $("hdr-status").className = "pill expire";
+  if (res.reconnu) { ov.classList.add("hidden"); return; }   // consulté : non rejoué (F5, reconnexion)
+  if (ov.dataset.resultat === res.id && !ov.classList.contains("hidden")) return;
+  ov.dataset.resultat = res.id;
+  ov.className = t.palette;
+  $("resultat-icone").textContent = t.icone;
+  $("resultat-titre").textContent = t.titre;
+  $("resultat-sous-titre").textContent = t.sous_titre;
+  $("resultat-texte").textContent = t.texte;
+  const ul = $("resultat-details");
+  ul.innerHTML = "";
+  for (const d of t.details) { const li = document.createElement("li"); li.textContent = d; ul.appendChild(li); }
+  state.resultatConsulte = !!res.reconnu;
+  $("btn-voir-resultats").focus();
+}
+// seul bouton de l'écran final : ouvre le tableau de bord ; la première ouverture vaut consultation (horodatée
+// par l'Arbitre, une seule fois) — elle ne modifie jamais le résultat
+async function voirResultatsEtConsulter() {
+  voirResultats();
+  if (state.resultatConsulte) return;
+  state.resultatConsulte = true;
+  try {
+    const r = await api("/api/acquitter_resultat", { token: state.token });
+    if (!r || r.ok === false) throw new Error("refus");
+  } catch (err) {
+    state.resultatConsulte = false;
+    addJournal("⚠ Consultation non transmise (liaison avec l'Arbitre indisponible).", "#f87171");
+  }
+}
+
+function verrouExpiration() {
+  if (state.etat && state.etat.termine) {
+    addJournal("⛔ La partie est terminée : aucune décision n'est plus possible.", "#fb923c");
+    return true;
+  }
+  if (!state.verrouExpiration) return false;
+  addJournal(`⛔ ${STATUT_VERROU} : la demande de ce tour est close.`, "#fb923c");
+  return true;
+}
+function appliquerExpiration(msg) {
+  const e = etatExpiration(msg);
+  state.verrouExpiration = e.verrou;
+  if (e.verrou) {
+    $("btn-submit").disabled = true;
+    $("hdr-status").textContent = "⛔ " + STATUT_VERROU;
+    $("hdr-status").className = "pill expire";
+    alarmeAnnuler(alarme);
+  }
+  const ov = $("overlay-delai");
+  if (e.alerte) {
+    if (ov.dataset.demande !== e.id || ov.classList.contains("hidden")) {
+      ov.dataset.demande = e.id;
+      $("btn-ack-delai").disabled = false;
+      $("btn-ack-delai").textContent = "J'AI PRIS CONNAISSANCE";
+      ov.classList.remove("hidden");
+      $("btn-ack-delai").focus();
+    }
+  } else {
+    ov.classList.add("hidden");
+    delete ov.dataset.demande;
+  }
+}
+$("btn-ack-delai").onclick = async () => {
+  const b = $("btn-ack-delai");
+  if (b.disabled) return;                       // double clic : une seule reconnaissance
+  b.disabled = true;
+  b.textContent = "RECONNAISSANCE TRANSMISE À L'ARBITRE…";
+  try {
+    const r = await api("/api/acquitter_expiration", { token: state.token });
+    if (!r || r.ok === false) throw new Error("refus");
+  } catch (err) {
+    b.disabled = false;
+    b.textContent = "J'AI PRIS CONNAISSANCE";
+    addJournal("⚠ Reconnaissance non transmise (liaison avec l'Arbitre indisponible).", "#f87171");
+  }
+};
+
+function majDelai(msg) {
+  if (msg.delai_restant_s === null || msg.delai_restant_s === undefined || !msg.en_attente_ordres) {
+    state.delaiFin = null;
+    state.delaiFige = null;
+    $("hdr-delai").classList.add("hidden");
+    return;
+  }
+  const cle = `${msg.tour}|${msg.phase}`;
+  const fige = state.delaiFige && state.delaiFige.cle === cle ? state.delaiFige : null;
+  if (msg.ordres_transmis) {
+    // ordres transmis : le chrono de CE poste s'arrête (valeur à la transmission, sinon celle de l'Arbitre)
+    state.delaiFige = { cle, s: fige ? fige.s : msg.delai_restant_s, local: false };
+    state.delaiFin = null;
+    afficherDelai();
+    return;
+  }
+  if (fige && fige.local) { afficherDelai(); return; }   // transmission en cours : accusé attendu
+  state.delaiFige = null;
+  state.delaiFin = Date.now() + msg.delai_restant_s * 1000;
+  if (!state.delaiTimer) state.delaiTimer = setInterval(afficherDelai, 500);
+  afficherDelai();
+}
+
+function figerDelai() {
+  if (state.delaiFin === null || !state.etat) return;
+  state.delaiFige = { cle: `${state.etat.tour}|${state.etat.phase}`,
+                      s: Math.max(0, (state.delaiFin - Date.now()) / 1000), local: true };
+  state.delaiFin = null;
+  afficherDelai();
+}
+function relancerDelai() {
+  if (state.delaiFige && state.delaiFige.local) {
+    state.delaiFin = Date.now() + state.delaiFige.s * 1000;
+    state.delaiFige = null;
+    afficherDelai();
+  }
+}
+function afficherDelai() {
+  const el = $("hdr-delai");
+  if (state.delaiFige) {
+    const f = Math.round(state.delaiFige.s);
+    el.textContent = `⏸ ${String(Math.floor(f / 60)).padStart(2, "0")}:${String(f % 60).padStart(2, "0")}`;
+    el.title = "Ordres transmis : le compte à rebours de votre poste est arrêté.";
+    el.classList.remove("hidden", "urgent");
+    return;
+  }
+  if (state.delaiFin === null) { el.classList.add("hidden"); return; }
+  const s = Math.max(0, Math.round((state.delaiFin - Date.now()) / 1000));
+  el.textContent = `⏳ ${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+  el.classList.remove("hidden");
+  el.classList.toggle("urgent", s < 30);
+}
+
+$("btn-submit").onclick = async () => {
+  if (!state.connexionOk || verrouExpiration()) return;
+  $("btn-submit").disabled = true;
+  figerDelai();                                              // le compte à rebours de ce poste s'arrête
+  alarmeAnnuler(alarme);                                     // ordres transmis : plus d'alerte pour ce tour
+  let r = null;
+  try { r = await api("/api/submit_orders", { token: state.token, ordres: Object.values(state.orders) }); }
+  catch (e) { r = null; }
+  if (!r || r.ok === false) {                                // refus de l'Arbitre (délai expiré, partie finie…)
+    relancerDelai();
+    if (r && r.erreur) addJournal(`⚠ ${r.erreur}`, "#f87171");
+  }
 };
 
 async function handleRefusedOrders(ev) {
@@ -561,7 +1027,7 @@ async function handleRefusedOrders(ev) {
     addJournal(`⛔ ${nom} : ordre refusé — ${r.message}`, "#fbbf24");
     switchTab("journal");
   }
-  if (ev.en_attente) {
+  if (ev.en_attente && !verrouExpiration()) {
     await api("/api/submit_orders", { token: state.token, ordres: Object.values(state.orders) });
   }
   renderUnitList();
@@ -663,7 +1129,7 @@ canvas.addEventListener("mousemove", e => {
 
 canvas.addEventListener("contextmenu", async e => {
   e.preventDefault();
-  if (!state.selectedUid || !state.etat?.en_attente_ordres) return;
+  if (!state.selectedUid || !state.etat?.en_attente_ordres || verrouExpiration()) return;
   const uSel = state.unitesById[state.selectedUid];
   const rect = canvas.getBoundingClientRect();
   const c = hexAt(e.clientX - rect.left, e.clientY - rect.top);
@@ -697,13 +1163,16 @@ canvas.addEventListener("contextmenu", async e => {
     state.routePreview = rec.cellules;
     $("siad-box").innerHTML = `<b>Option Alpha (rapide) :</b> ${a.options.alpha.nb_cellules} c · score ${a.options.alpha.score.toFixed(0)}<br>
       <b>Option Bravo (sécurisée) :</b> ${a.options.bravo.nb_cellules} c · score ${a.options.bravo.score.toFixed(0)}<br>
-      Recommandée : <b>${(a.recommandee || "alpha").toUpperCase()}</b>
+      ${a.est_recommandation === false
+        ? `<b>Options équivalentes</b> — aucun avantage opérationnel significatif identifié (option par défaut : ${(a.recommandee || "alpha").toUpperCase()})`
+        : `${a.statut === "departage" ? "Départage" : "Recommandée"} : <b>${(a.recommandee || "alpha").toUpperCase()}</b>`}
+      <div class="siad-just">${a.justification || ""}</div>
       <div class="siad-btns">
         <button class="btn btn-sm" id="btn-opt-a">Appliquer Alpha</button>
         <button class="btn btn-sm" id="btn-opt-b">Appliquer Bravo</button>
       </div>`;
-    $("btn-opt-a").onclick = () => { state.orders[state.selectedUid].itineraire = a.options.alpha.cellules; state.routePreview = a.options.alpha.cellules; drawMap(); };
-    $("btn-opt-b").onclick = () => { state.orders[state.selectedUid].itineraire = a.options.bravo.cellules; state.routePreview = a.options.bravo.cellules; drawMap(); };
+    $("btn-opt-a").onclick = () => { if (verrouExpiration()) return; state.orders[state.selectedUid].itineraire = a.options.alpha.cellules; state.routePreview = a.options.alpha.cellules; drawMap(); };
+    $("btn-opt-b").onclick = () => { if (verrouExpiration()) return; state.orders[state.selectedUid].itineraire = a.options.bravo.cellules; state.routePreview = a.options.bravo.cellules; drawMap(); };
   }
   renderUnitList();
   renderSelectedUnit();
@@ -813,6 +1282,13 @@ function drawMap() {
 
       const img = state.icons[u.type];
       if (img && img.complete) ctx.drawImage(img, cx - r * 0.55, cy - r * 0.55, r * 1.1, r * 1.1);
+      else if (u.contact) {
+        // piste imprécise : type non identifié (le serveur ne le révèle pas)
+        ctx.fillStyle = "#f8fafc";
+        ctx.font = `bold ${r * 1.1}px Segoe UI, sans-serif`;
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText("?", cx, cy);
+      }
 
       // Health bar (friendly)
       if (!u.contact && u.stats) {
@@ -859,6 +1335,31 @@ function askConfirm(title, html) {
     ]);
   });
 }
+
+// ---------------- REPRISE DE SESSION APRÈS ACTUALISATION (F5) ----------------
+(async function reprendreSession() {
+  const t = loadToken();
+  if (!t) return;
+  state.token = t;
+  try {
+    const res = await api("/api/resume", {});
+    if (!res.ok) {
+      clearToken();
+      state.token = null;
+      $("login-err").textContent = "Session expirée — reconnectez-vous.";
+      return;
+    }
+    state.token = res.token; state.identifiant = res.identifiant; state.camp = res.camp;
+    saveToken(res.token);
+    $("pane-journal").innerHTML = ""; state.journalCount = 0;   // l'Arbitre renvoie tout l'historique
+    $("login-screen").classList.add("hidden");
+    $("wait-screen").classList.remove("hidden");
+    updateWaitCamp(res.camp);
+    startPolling();
+  } catch (e) {
+    $("login-err").textContent = "Arbitre injoignable — rechargez la page pour reprendre votre session.";
+  }
+})();
 
 function askSubsystem(nom) {
   return new Promise(resolve => {

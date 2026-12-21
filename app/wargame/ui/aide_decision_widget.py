@@ -7,9 +7,9 @@
 """
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QProgressBar, QPushButton,
-                               QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
+from PySide6.QtCore import QCoreApplication, QEvent, QEventLoop, QPoint, Qt, Signal
+from PySide6.QtWidgets import (QBoxLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QProgressBar, QPushButton,
+                               QScrollArea, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 
 from wargame.moteur.aide_decision import AnalyseDeplacement, OptionDeplacement, PredictionCombat
 from wargame.ui import style
@@ -30,14 +30,24 @@ def _mono(texte: str) -> QLabel:
     return QLabel(texte, objectName="mono")
 
 
+def _terminer_mise_en_page() -> None:
+    """Applique les mises en page en attente (fiches tout juste créées ou resserrées), sans traiter les actions de
+    l'utilisateur : plusieurs passes, car chaque niveau (fiche, panneau, zone défilante) en déclenche une autre."""
+    for _ in range(4):
+        QCoreApplication.sendPostedEvents(None, QEvent.LayoutRequest)
+        QCoreApplication.processEvents(QEventLoop.ExcludeUserInputEvents)
+
+
 class _CarteOption(QFrame):
     """Carte d'une option de déplacement."""
     appliquer = Signal(str)
 
-    def __init__(self, option: OptionDeplacement, recommandee: bool, appliquee: bool, parent=None):
+    def __init__(self, option: OptionDeplacement, recommandee: bool, appliquee: bool, parent=None,
+                 marque: str = ""):
         super().__init__(parent)
         self.setObjectName("option_carte")
         self.setProperty("recommandee", "true" if recommandee else "false")
+        self.setProperty("selectionnee", "true" if appliquee else "false")
         self.code = option.code
         self.setMinimumWidth(0)
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
@@ -51,9 +61,17 @@ class _CarteOption(QFrame):
         st = QLabel(sous, objectName="sous_titre")
         st.setWordWrap(True)
         lay.addWidget(st)
-        if recommandee:
-            reco = QLabel("★ RECOMMANDÉE")
-            reco.setStyleSheet(f"color:{style.OR_TACTIQUE}; font-weight:bold; font-size:11px;")
+        # marque de l'option retenue : « RECOMMANDÉE » seulement si le SIAD la recommande réellement ;
+        # « PAR DÉFAUT » quand les options sont équivalentes (option posée pour poursuivre, sans préférence)
+        if marque:
+            texte, couleur = {"recommandee": ("★ RECOMMANDÉE", style.OR_TACTIQUE),
+                              "departage": ("◆ DÉPARTAGÉE", style.OR_TACTIQUE),
+                              "defaut": ("◇ PAR DÉFAUT", style.MUTED)}[marque]
+            reco = QLabel(texte)
+            reco.setToolTip({"recommandee": "Avantage de score significatif selon l'analyse multicritère.",
+                             "departage": "Écart de score non significatif : départage par le critère prioritaire.",
+                             "defaut": "Options équivalentes : option posée par défaut, sans préférence du SIAD."}[marque])
+            reco.setStyleSheet(f"color:{couleur}; font-weight:bold; font-size:11px;")
             lay.addWidget(reco)
         if not option.trouve:
             lay.addWidget(QLabel("Aucun itinéraire", objectName="sous_titre"))
@@ -63,23 +81,42 @@ class _CarteOption(QFrame):
         g = QGridLayout()
         g.setHorizontalSpacing(6)
         g.setVerticalSpacing(1)
-        lignes = [("Cellules", f"{option.nb_cellules}"), ("PM", f"{option.cout_pm:.1f}"),
-                  ("Carb.", f"{option.carburant:.0f}%"), ("Expo.", f"{option.exposition:.0f}"),
-                  ("Tours", f"{option.tours_estimes}" if option.tours_estimes >= 0 else "∞"),
-                  ("Score", f"{option.score:.0f}")]
-        for i, (k, v) in enumerate(lignes):
-            g.addWidget(QLabel(k, objectName="sous_titre"), i, 0)
+        # mêmes libellés, mêmes unités et même ordre sur les deux fiches : comparaison ligne à ligne
+        tours = f"{option.tours_estimes}" if option.tours_estimes >= 0 else "∞"
+        # même ordre, mêmes libellés sur les deux fiches ; l'UNITÉ figure dans le libellé, la valeur reste courte
+        lignes = [("Cellules", f"{option.nb_cellules}", "Nombre de cellules traversées (départ exclu)"),
+                  ("Coût PM", f"{option.cout_pm:.1f}", "Coût en points de mouvement (PM) cumulés sur le terrain"),
+                  ("Carb. %", f"{option.carburant:.1f}", "Carburant consommé, en % du plein (estimation)"),
+                  ("Expo. /100", f"{option.exposition:.0f}",
+                   "Exposition estimée sur 100 à la menace PERÇUE (0 = aucune menace connue sur l'itinéraire)"),
+                  ("Durée tours", tours, "Tours nécessaires avec le budget de points de mouvement de l'unité "
+                                           "(∞ : destination non atteignable)"),
+                  ("Score /100", f"{option.score:.1f}",
+                   "Score SIAD : score d'opportunité AHP sur 100 (sécurité, rapidité, économie)")]
+        for i, (k, v, aide) in enumerate(lignes):
+            lib = QLabel(k, objectName="sous_titre")
+            lib.setToolTip(aide)
+            g.addWidget(lib, i, 0)
             val = _mono(v)
+            val.setToolTip(aide)
             val.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            if k == "Score":
+            if k.startswith("Score"):
                 val.setStyleSheet(f"color:{style.OR_TACTIQUE}; font-weight:bold;")
             g.addWidget(val, i, 1)
         lay.addLayout(g)
-        self.bouton = QPushButton("✓ Ordre actif" if appliquee else "Appliquer", objectName="appliquer")
+        # état de SÉLECTION (choix du commandant, ordre posé) — distinct de la recommandation du SIAD
+        self.bouton = QPushButton("✓ Sélectionnée" if appliquee else "Sélectionner", objectName="appliquer")
         self.bouton.setEnabled(not appliquee)
-        self.bouton.setToolTip("Donner l'ordre de mouvement en suivant exactement cet itinéraire.")
+        self.bouton.setToolTip("Option retenue : l'ordre de mouvement suit cet itinéraire." if appliquee else
+                               "Retenir cette option : l'ordre de mouvement suivra exactement cet itinéraire.")
         self.bouton.clicked.connect(lambda: self.appliquer.emit(self.code))
         lay.addWidget(self.bouton)
+
+    def compacter(self) -> None:
+        """Espacements resserrés quand la hauteur visible manque (U1) : mêmes éléments, mêmes textes."""
+        lay = self.layout()
+        lay.setContentsMargins(8, 4, 8, 4)
+        lay.setSpacing(1)
 
 
 class AideDecisionWidget(QWidget):
@@ -87,6 +124,9 @@ class AideDecisionWidget(QWidget):
     choisit une option de déplacement."""
     itineraireApplique = Signal(str)
     decisionValidee = Signal(str)          # "deplacement:<code>" | "attaque"
+    # Bouton « Valider la décision » : seulement là où la validation a un effet réel (poste principal, qui trace la
+    # décision au journal). Un poste qui ne peut pas la traiter le désactive : jamais de validation fictive.
+    validation_locale = True
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -149,6 +189,9 @@ class AideDecisionWidget(QWidget):
                                     if posture else ""))
 
     def _bouton_valider(self, lay, texte: str, cle: str) -> None:
+        if not self.validation_locale:
+            self.btn_valider = None
+            return
         self.btn_valider = QPushButton(f"✓  {texte}", objectName="valider")
         self.btn_valider.setCursor(Qt.PointingHandCursor)
         self.btn_valider.setToolTip("Valide la décision : l'ordre est confirmé et tracé au journal (chronologie REX).")
@@ -160,13 +203,46 @@ class AideDecisionWidget(QWidget):
         self.btn_valider.setText("✓  Décision validée")
         self.decisionValidee.emit(cle)
 
+    # ------------------------------------------------------------ cadrage dans le panneau défilant (U1)
+    def _bornes_options(self, interne: QWidget) -> tuple[int, int, int]:
+        """(haut de l'en-tête, haut des fiches, bas des fiches) dans le repère du contenu défilant."""
+        haut = min(c.mapTo(interne, QPoint(0, 0)).y() for c in self.cartes.values())
+        bas = max(c.mapTo(interne, QPoint(0, c.height())).y() for c in self.cartes.values())
+        return self.entete.mapTo(interne, QPoint(0, 0)).y(), haut, bas
+
+    def cadrer_dans(self, zone: QScrollArea, marge: int = 8) -> None:
+        """Fait défiler `zone` jusqu'à l'analyse affichée. En déplacement, les fiches Alpha / Bravo et leurs boutons
+        « Sélectionner » doivent être ENTIÈREMENT visibles : si la hauteur visible ne suffit pas pour l'en-tête et
+        les fiches, les espacements internes des fiches sont resserrés (contenu, libellés et unités inchangés) ;
+        s'ils ne suffisent toujours pas, le défilement privilégie les fiches complètes, sans jamais en couper le
+        haut. Quand tout tient (grands écrans), le défilement est celui d'avant (en-tête en haut)."""
+        interne = zone.widget()
+        if interne is None or not self.entete.isVisible():
+            return
+        # mise en page en attente (analyse tout juste affichée) : sinon positions et plage de défilement périmées
+        _terminer_mise_en_page()
+        y = max(0, self.entete.mapTo(interne, QPoint(0, 0)).y() - marge)
+        if self.mode == "deplacement" and getattr(self, "cartes", None):
+            hauteur = zone.viewport().height()
+            ent, haut, bas = self._bornes_options(interne)
+            if bas - ent > hauteur:                      # en-tête + fiches ne tiennent pas : espacements resserrés
+                for c in self.cartes.values():
+                    c.compacter()
+                _terminer_mise_en_page()
+                ent, haut, bas = self._bornes_options(interne)
+            if bas - y > hauteur:
+                # bas des fiches visible en priorité ; l'en-tête reste visible si possible (marge réduite),
+                # le haut des fiches n'est jamais coupé
+                y = max(0, min(max(bas - hauteur, min(y, ent)), haut))
+        zone.verticalScrollBar().setValue(y)
+
     @staticmethod
     def _encadre_reco(titre: str, texte: str, couleur: str) -> QFrame:
         f = QFrame(objectName="reco")
         f.setStyleSheet(f"QFrame#reco {{ background:{style.rgba(couleur, 31)}; border:1px solid {couleur}; border-radius:5px; }}")
         h = QHBoxLayout(f)
         h.setContentsMargins(8, 6, 8, 6)
-        ic = QLabel("✔" if couleur == style.VERT_RADAR else "⚠")
+        ic = QLabel("✔" if couleur == style.VERT_RADAR else ("=" if couleur == style.MUTED else "⚠"))
         ic.setStyleSheet(f"color:{couleur}; font-size:20px; border:none; background:transparent;")
         h.addWidget(ic, 0, Qt.AlignTop)
         t = QLabel(f"<span style='color:{couleur}; font-weight:bold'>{titre}</span><br>"
@@ -227,21 +303,47 @@ class AideDecisionWidget(QWidget):
         self.entete.setText(f"<b style='color:{style.CYAN}'>DÉPLACEMENT</b> · {nom_unite}")
         self._vider(self._page_dep)
         lay = self._page_dep.layout()
-        ligne = QHBoxLayout()
+        # côte à côte si la largeur le permet, sinon l'une sous l'autre (voir `_adapter_disposition`)
+        ligne = QBoxLayout(QBoxLayout.LeftToRight)
         ligne.setSpacing(6)
+        self._ligne_options = ligne
         self.cartes: dict[str, _CarteOption] = {}
         for code in ("alpha", "bravo"):
-            c = _CarteOption(analyse.options[code], analyse.recommandee == code, self.option_appliquee == code)
+            marque = ""
+            if analyse.recommandee == code:
+                marque = ("defaut" if not analyse.est_recommandation
+                          else "departage" if analyse.statut == "departage" else "recommandee")
+            c = _CarteOption(analyse.options[code], marque in ("recommandee", "departage"),
+                             self.option_appliquee == code, marque=marque)
             c.appliquer.connect(self._sur_appliquer)
             self.cartes[code] = c
             ligne.addWidget(c, 1)
         lay.addLayout(ligne)
+        retenue = analyse.options.get(self.option_appliquee) if self.option_appliquee else None
+        if retenue is not None:
+            choix = QLabel(f"<span style='color:{style.CYAN}'><b>Option sélectionnée :</b> "
+                           f"{retenue.libelle.split(' — ')[0]}</span> — l'ordre de mouvement suit cet itinéraire"
+                           + ("" if analyse.est_recommandation or analyse.statut == "aucune"
+                              else " (choix par défaut : options équivalentes)")
+                           + ("" if not analyse.est_recommandation or self.option_appliquee == analyse.recommandee
+                              else " — <span style='color:" + style.OR_TACTIQUE + "'>différente de la "
+                                   "recommandation du SIAD</span>"))
+            choix.setWordWrap(True)
+            choix.setTextFormat(Qt.RichText)
+            lay.addWidget(choix)
         lay.addWidget(QLabel("Analyse multicritère", objectName="titre_carte"))
         lay.addWidget(self._tableau_multicritere(analyse))
         reco = analyse.option_recommandee
         if reco is not None:
-            lay.addWidget(self._encadre_reco(f"Recommandation : {reco.libelle.split(' — ')[0]}",
-                                             analyse.justification, style.VERT_RADAR))
+            nom = reco.libelle.split(" — ")[0]
+            titre, couleur = {
+                "recommandee": (f"Recommandation : {nom}", style.VERT_RADAR),
+                "unique": (f"{nom} — seule option praticable", style.VERT_RADAR),
+                "departage": (f"Départage : {nom} (écart de score non significatif)", style.OR_TACTIQUE),
+                "equivalentes": ("Options équivalentes — aucun avantage opérationnel significatif identifié",
+                                 style.MUTED),
+            }.get(analyse.statut, (f"Option retenue : {nom}", style.MUTED))
+            lay.addWidget(self._encadre_reco(titre, analyse.justification, couleur))
         w = analyse.poids
         ahp = QLabel(f"AHP : sécurité {w.get('securite', 0):.2f} · rapidité {w.get('rapidite', 0):.2f} · "
                      f"économie {w.get('economie', 0):.2f} · CR = {analyse.ratio_coherence:.3f}", objectName="sous_titre")
@@ -250,6 +352,26 @@ class AideDecisionWidget(QWidget):
         lay.addWidget(ahp)
         self._bouton_valider(lay, "Valider la décision", f"deplacement:{self.option_appliquee}")
         self.pile.setCurrentWidget(self._page_dep)
+        self._adapter_disposition()
+
+    def _adapter_disposition(self) -> None:
+        """Fiches Alpha / Bravo côte à côte quand le panneau est assez large pour leurs deux largeurs naturelles,
+        l'une sous l'autre sinon : aucune valeur n'est tronquée (ni taille fixe, ni réduction de police)."""
+        ligne = getattr(self, "_ligne_options", None)
+        cartes = getattr(self, "cartes", {})
+        if ligne is None or not cartes:
+            return
+        try:
+            besoin = sum(c.minimumSizeHint().width() for c in cartes.values()) + ligne.spacing()
+        except RuntimeError:                       # fiches détruites (nouvelle analyse)
+            return
+        sens = QBoxLayout.LeftToRight if self.width() >= besoin else QBoxLayout.TopToBottom
+        if ligne.direction() != sens:
+            ligne.setDirection(sens)
+
+    def resizeEvent(self, e) -> None:
+        super().resizeEvent(e)
+        self._adapter_disposition()
 
     def _sur_appliquer(self, code: str) -> None:
         self.itineraireApplique.emit(code)

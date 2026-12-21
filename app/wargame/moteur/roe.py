@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
+from types import SimpleNamespace
 
 from wargame.moteur.journal import TypeEvt
 
@@ -104,6 +105,9 @@ class EvaluationROE:
     legitime_defense: bool = False
     cible_id: str | None = None
     details: list[str] = field(default_factory=list)
+    # Message destiné au joueur (lot P0, A3c) : construit UNIQUEMENT à partir de ce que le camp tireur perçoit
+    # (ses contacts). `message` garde l'explication complète (vérité terrain) pour l'Arbitre et le REX.
+    message_joueur: str = ""
 
     @property
     def autorise(self) -> bool:
@@ -151,14 +155,53 @@ def a_ouvert_le_feu(partie, cible_id: str, camp) -> bool:
     return False
 
 
+def _message_joueur_roe2(partie, camp, cible_hex: int) -> str:
+    """Alerte ROE 2 formulée sans vérité terrain : identique qu'une unité non détectée occupe la cellule ou non."""
+    contacts = getattr(partie, "percu", {}).get(camp)
+    c = next((k for k in contacts.contacts.values() if k.hex_estime == cible_hex), None) if contacts else None
+    if c is None:
+        constat = "aucun contact identifié par vos capteurs sur cette cellule"
+    else:
+        base = 95.0 if c.precision_cellules == 0 else 70.0
+        iff = max(0.0, base - 10.0 * max(0, partie.tour - c.tour_observation))
+        constat = f"identification de votre contact : {iff:.0f} % (seuil {SEUIL_IFF:.0f} %)"
+    return ("Alerte ROE 2 : tir bloqué — conditions d'engagement non établies (identification formelle et "
+            f"franchissement de la LAD requis) ; {constat}. Confirmation du Commandement de Région Militaire requise.")
+
+
+def _cible_percue(partie, camp, cible_hex: int):
+    """Piste du camp située sur `cible_hex` (la plus précise, puis la plus récente), ou None."""
+    etat = getattr(partie, "percu", {}).get(camp)
+    if etat is None:
+        return None
+    pistes = [c for c in etat.contacts.values() if c.hex_estime == cible_hex]
+    if not pistes:
+        return None
+    c = min(pistes, key=lambda k: (k.precision_cellules, -k.tour_observation))
+    return SimpleNamespace(id=c.unite_id, hex_id=cible_hex)
+
+
 def evaluer_roe(partie, tireur, cible_hex: int, cible=None) -> EvaluationROE:
-    """Conformité doctrinale d'un tir de `tireur` sur la cellule `cible_hex` (sans effet de bord)."""
+    """Conformité doctrinale d'un tir de `tireur` sur la cellule `cible_hex` (sans effet de bord).
+    `message` détaille l'évaluation (vérité terrain, pour l'Arbitre) ; `message_joueur` n'utilise que l'état perçu."""
+    ev = _evaluer_roe(partie, tireur, cible_hex, cible)
+    if ev.statut == ALERTE_LAD:
+        ev.message_joueur = _message_joueur_roe2(partie, tireur.camp, cible_hex)
+    else:
+        ev.message_joueur = ev.message          # ROE 1 / 3 / autorisé : aucun détail dépendant de la vérité terrain
+    return ev
+
+
+def _evaluer_roe(partie, tireur, cible_hex: int, cible=None) -> EvaluationROE:
     posture = getattr(partie, "posture_roe", None)
     camp_roe = getattr(partie, "camp_roe", None)
     if posture is None or camp_roe is None or tireur.camp != camp_roe:
         return EvaluationROE(AUTORISE, "Camp non soumis aux règles d'engagement de la doctrine.", posture)
     if cible is None:
-        cible = next((u for u in partie.vivantes() if u.hex_id == cible_hex and u.camp != tireur.camp), None)
+        # Ordre d'un commandant (P1-1) : la cible est la PISTE que son camp situe sur cette cellule, jamais l'unité
+        # réelle qui l'occuperait. Sinon l'issue (accepté / alerte) révélerait la présence ou l'absence réelle
+        # d'une unité, y compris derrière une piste imprécise. Position, IFF et LAD sont évaluées sur la piste.
+        cible = _cible_percue(partie, tireur.camp, cible_hex)
     cid = cible.id if cible is not None else None
     legit = cible is not None and a_ouvert_le_feu(partie, cible.id, tireur.camp)
     iff = confiance_iff(partie, tireur.camp, cible)

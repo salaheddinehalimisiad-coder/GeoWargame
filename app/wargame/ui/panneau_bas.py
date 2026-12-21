@@ -52,14 +52,16 @@ def couleur_evenement(e) -> str:
     return TEXTE
 
 
-def ligne_journal(e) -> tuple[str, str]:
-    """(texte brut, HTML coloré) d'une ligne de journal."""
-    horo = f"[T{e.tour:02d}·{e.phase[:4].upper()}]"
-    brut = f"{horo} {e.message}"
+def ligne_journal(e, camp: str | None = None, tour_max: int | None = None) -> tuple[str, str]:
+    """(texte brut, HTML coloré) d'une ligne de journal, telle que la voit `camp` (None = Arbitre)."""
+    from wargame.moteur.journal import etiquette_tour, texte_pour
+    horo = f"[{etiquette_tour(e, tour_max)}·{e.phase[:4].upper()}]"
+    message = texte_pour(e, camp, tour_max)
+    brut = f"{horo} {message}"
     c = couleur_evenement(e)
     poids = "font-weight:600;" if e.type == TypeEvt.PERTE else ""
     riche = (f"<span style='color:{GRIS_HORODATAGE}; font-family:Consolas;'>{html.escape(horo)}</span>"
-             f"&nbsp;<span style='color:{c};{poids}'>{html.escape(e.message)}</span>")
+             f"&nbsp;<span style='color:{c};{poids}'>{html.escape(message)}</span>")
     return brut, riche
 
 
@@ -68,12 +70,24 @@ class DelegueHtml(QStyledItemDelegate):
     disponible via `item.text()` (copie, recherche, tests)."""
     ROLE_HTML = Qt.UserRole + 41
 
+    def __init__(self, parent=None, retour_ligne: bool = False):
+        super().__init__(parent)
+        # retour à la ligne : le texte suit la largeur de la liste (aucune information coupée à droite)
+        self.retour_ligne = retour_ligne
+
+    def _largeur(self, option) -> float:
+        if not self.retour_ligne:
+            return -1
+        vue = option.widget
+        largeur = vue.viewport().width() if vue is not None else option.rect.width()
+        return max(120.0, float(largeur) - 12.0)
+
     def _doc(self, option, index) -> QTextDocument:
         doc = QTextDocument()
         doc.setDefaultFont(option.font)
         doc.setDocumentMargin(1)
         doc.setHtml(index.data(self.ROLE_HTML) or html.escape(index.data(Qt.DisplayRole) or ""))
-        doc.setTextWidth(-1)
+        doc.setTextWidth(self._largeur(option))
         return doc
 
     def paint(self, painter, option, index) -> None:
@@ -98,7 +112,8 @@ class DelegueHtml(QStyledItemDelegate):
         if not index.data(self.ROLE_HTML):
             return super().sizeHint(option, index)
         doc = self._doc(option, index)
-        return QSize(int(doc.idealWidth()) + 8, int(doc.size().height()) + 2)
+        largeur = int(doc.textWidth()) + 8 if self.retour_ligne else int(doc.idealWidth()) + 8
+        return QSize(largeur, int(doc.size().height()) + 2)
 
 
 def _bouton(texte: str, info: str, nom: str) -> QToolButton:
@@ -156,6 +171,7 @@ class ControleurPanneauBas(QObject):
         onglets.setDocumentMode(True)
         for i in range(onglets.count()):
             self.entete.onglets.addTab(onglets.tabText(i).upper())
+        self._selection_silencieuse = False
         self.entete.onglets.currentChanged.connect(self._onglet_entete)
         onglets.currentChanged.connect(self._onglet_contenu)
         self.entete.onglets.tabBarClicked.connect(self._clic_onglet)
@@ -171,8 +187,17 @@ class ControleurPanneauBas(QObject):
     def _onglet_contenu(self, i: int) -> None:
         if self.entete.onglets.currentIndex() != i:
             self.entete.onglets.setCurrentIndex(i)
-        if self.etat == "reduit":                   # changer d'onglet par programme rouvre le panneau
-            self.restaurer()
+        if self.etat == "reduit" and not self._selection_silencieuse:
+            self.restaurer()                        # changer d'onglet par programme rouvre le panneau
+
+    def selectionner(self, widget, rouvrir: bool = True) -> None:
+        """Sélectionne un onglet par programme ; `rouvrir=False` le sélectionne SANS rouvrir un panneau réduit
+        (navigation principale vers une page plein écran : évite une restauration suivie d'une réduction)."""
+        self._selection_silencieuse = not rouvrir
+        try:
+            self.tabs.setCurrentWidget(widget)
+        finally:
+            self._selection_silencieuse = False
 
     def _clic_onglet(self, _i: int) -> None:
         if self.etat == "reduit":

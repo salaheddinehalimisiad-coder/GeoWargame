@@ -79,7 +79,8 @@ class LobbyArbitreDialog(QDialog):
     _lobby_maj = Signal()
 
     def __init__(self, serveur: ServeurArbitre, ip_locale: str, port_reel: int,
-                 port_web: int | None = None, parent=None):
+                 port_web: int | None = None, parent=None, port_amorce: int | None = None,
+                 empreinte: str | None = None):
         super().__init__(parent)
         self.setWindowTitle("Al Qarar (القرار) — Salle de préparation Arbitre")
         self.setMinimumSize(760, 680)
@@ -100,8 +101,8 @@ class LobbyArbitreDialog(QDialog):
         lay.addWidget(entete)
 
         if port_web:
-            url_web = f"http://{ip_locale}:{port_web}"
-            box_url = QGroupBox("Lien d'accès direct pour les 2 joueurs (navigateur uniquement)")
+            url_web = f"https://{ip_locale}:{port_web}"
+            box_url = QGroupBox("Lien d'accès chiffré (HTTPS) pour les 2 joueurs (navigateur)")
             row_url = QHBoxLayout(box_url)
             row_url.setContentsMargins(12, 12, 12, 12)
             ed_url = QLineEdit(url_web)
@@ -120,6 +121,18 @@ class LobbyArbitreDialog(QDialog):
             row_url.addWidget(ed_url, 1)
             row_url.addWidget(self.b_copier)
             lay.addWidget(box_url)
+        if empreinte:
+            from wargame.reseau.tls import empreinte_courte
+            amorce = f"http://{ip_locale}:{port_amorce}" if port_amorce else "—"
+            self.lbl_empreinte = QLabel(
+                f"<b>Certificat de l'Arbitre</b> — à installer une fois sur chaque poste joueur depuis "
+                f"<b>{amorce}</b> (ou bouton « Importer le certificat » du client Qt).<br>"
+                f"Empreinte SHA-256 à faire vérifier par les joueurs : <code>{empreinte}</code><br>"
+                f"(début : <b>{empreinte_courte(empreinte)}</b>)")
+            self.lbl_empreinte.setTextFormat(Qt.RichText)
+            self.lbl_empreinte.setWordWrap(True)
+            self.lbl_empreinte.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            lay.addWidget(self.lbl_empreinte)
 
         # ---- Joueurs connectés & lampes On/Off Bleu / Rouge ------------------
         box_pcs = QGroupBox("Joueurs connectés (affectation stricte 1 Bleu vs 1 Rouge)")
@@ -139,9 +152,18 @@ class LobbyArbitreDialog(QDialog):
         b_swap = QPushButton("⇄ Inverser Bleu / Rouge")
         b_swap.setMinimumHeight(32)
         b_swap.clicked.connect(self._inverser_equipes)
+        self.b_comptes = QPushButton("🔑 Mots de passe des joueurs")
+        self.b_comptes.setMinimumHeight(32)
+        self.b_comptes.clicked.connect(self._gerer_comptes)
         row_pcs.addWidget(self.lbl_statut_pcs, 1)
+        row_pcs.addWidget(self.b_comptes)
         row_pcs.addWidget(b_swap)
         vpcs.addLayout(row_pcs)
+        self.lbl_comptes = QLabel("", objectName="sous_titre")
+        self.lbl_comptes.setWordWrap(True)
+        self.lbl_comptes.setStyleSheet("color: #f59e0b;")
+        vpcs.addWidget(self.lbl_comptes)
+        self._maj_etat_comptes()
         lay.addWidget(box_pcs)
 
         # ---- Paramètres de la partie -----------------------------------------
@@ -301,6 +323,19 @@ class LobbyArbitreDialog(QDialog):
                 f"désignez 1 BLEU et 1 ROUGE (actuel : {nb_bleu} Bleu, {nb_rouge} Rouge).</span>"
             )
         self.lbl_statut_pcs.setTextFormat(Qt.RichText)
+
+    def _maj_etat_comptes(self) -> None:
+        from wargame.securite import COMPTES_INITIAUX, ETAT_ACTIF
+        a_faire = [i for i, (role, _) in COMPTES_INITIAUX.items()
+                   if role == "joueur" and self.serveur.comptes.etat(i) != ETAT_ACTIF]
+        self.lbl_comptes.setText("" if not a_faire else
+                                 f"⚠ Mot de passe à définir pour : {', '.join(a_faire)} — ces comptes ne peuvent pas "
+                                 "se connecter tant que l'Arbitre ne l'a pas fait (bouton 🔑).")
+
+    def _gerer_comptes(self) -> None:
+        from wargame.ui.comptes_dialog import ComptesJoueursDialog
+        ComptesJoueursDialog(self.serveur.comptes, self).exec()
+        self._maj_etat_comptes()
 
     def _inverser_equipes(self) -> None:
         pcs = self.serveur.lobby_clients()

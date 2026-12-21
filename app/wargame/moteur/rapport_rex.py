@@ -126,14 +126,43 @@ def generer_rapport_rex(partie, chemin_fichier_html, nom_scenario: str | None = 
 
     issue = (f"Victoire {NOMS.get(vainqueur, vainqueur)} (tenue d'objectif)" if vainqueur else
              "Partie terminée" if partie.terminee() else "Partie en cours")
+    res = getattr(partie, "resultat_final", None)
+    if res is not None:                    # forfait : prime sur toute lecture militaire (indépendant du rapport de force)
+        issue = ("DOUBLE FORFAIT — AUCUN VAINQUEUR" if res.type == "double_forfait" else
+                 f"Victoire {NOMS.get(res.vainqueur, res.vainqueur)} par forfait — {res.motif}")
+    # --- délais de décision : expirations, avertissements, double expiration, forfait (journal Arbitre complet)
+    delais_rows = []
+    for e in partie.journal.evenements:
+        d = e.donnees
+        if not (d.get("delai_depasse") or d.get("avertissement_expiration") or d.get("double_expiration")
+                or d.get("resultat_final") or d.get("reconnaissance_expiration") or d.get("reconnaissance_resultat")):
+            continue
+        heure = d.get("expiree_a") or d.get("fin_a") or d.get("reconnue_a") or d.get("reconnu_a") or ""
+        delais_rows.append(f"<tr><td>T{e.tour:02d}</td><td>{_e(e.phase)}</td>"
+                           f"<td style='color:{COULEURS.get(e.camp, '#374151')}'>{NOMS.get(e.camp, e.camp or '—')}</td>"
+                           f"<td>{_e(heure)}</td><td>{_e(d.get('expirations', ''))}</td><td>{_e(e.message)}</td></tr>")
     w, sat = parametres_cda(partie)
     from wargame.moteur.pedagogie import analyser_ecarts, taux_atteinte
     objs = objectifs_pedagogiques if objectifs_pedagogiques is not None else getattr(partie, 'objectifs_pedagogiques', [])
     ecarts = analyser_ecarts(partie, objs) if objs else []
+    def _mesure(r):                     # valeur mesurée, ou contexte explicite (ex. « 0 dépassement sur 14 phases »)
+        return _e(r["contexte"]) if r["contexte"] else f"{r['valeur']:g}{_e(r['unite'])}"
+
+    def _etat(r):                       # provisoire : la partie n'est pas terminée, le résultat peut encore changer
+        if r.get("non_evaluable"):      # aucune donnée : ni atteint ni manqué (raison dans la colonne Mesuré)
+            return ("◌", "#6b7280")
+        return ("⏳", "#6b7280") if r["provisoire"] else (("✔", "#047857") if r["atteint"] else ("✘", "#b91c1c"))
+
+    def _ecart(r):
+        return "—" if r["ecart"] is None else f"{r['ecart']:+g}"
+    evaluables = [r for r in ecarts if not r.get("non_evaluable")]
+    n_non_eval = len(ecarts) - len(evaluables)
     peda_rows = ''.join(
-        f"<tr><td>{'✔' if r['atteint'] else '✘'}</td><td>{_e(r['intitule'])}<br><span class='note'>{_e(r['definition'])}</span></td>"
-        f"<td>{r['valeur']:g}{_e(r['unite'])}</td><td>{_e(r['comparateur'])} {r['seuil']:g}{_e(r['unite'])}</td>"
-        f"<td style='color:{'#047857' if r['atteint'] else '#b91c1c'}'><b>{r['ecart']:+g}</b></td>"
+        f"<tr><td>{_etat(r)[0]}</td><td>{_e(r['intitule'])}<br><span class='note'>{_e(r['definition'])} "
+        f"Période : {_e(r['libelle_periode'])}{' — résultat provisoire (partie en cours)' if r['provisoire'] else ''}.</span></td>"
+        f"<td>{_mesure(r)}</td>"
+        f"<td>{_e(r['comparateur'])} {r['seuil']:g}{_e(r['unite'])}</td>"
+        f"<td style='color:{_etat(r)[1]}'><b>{_ecart(r)}</b></td>"
         f"<td class='note'>{_e(r['statut'])}</td></tr>" for r in ecarts)
     dec_rows = []
     for d in liste_decisions(partie):
@@ -213,7 +242,7 @@ simulation, non clinique (CdC § 9.1).</p>
 <tbody>{''.join(cda_rows)}</tbody></table></details>
 
 <h2>4. Analyse des écarts par rapport aux objectifs pédagogiques (CdC § 14)</h2>
-{f'''<p class="note">Objectifs atteints : <b>{taux_atteinte(ecarts):.0f} %</b> ({sum(r["atteint"] for r in ecarts)}/{len(ecarts)}). Chaque valeur est mesurée sur les traces de la session.</p>
+{f'''<p class="note">{f'Objectifs atteints définitivement : <b>{taux_atteinte(ecarts):.0f} %</b> ({sum(r["atteint"] and not r["provisoire"] for r in evaluables)}/{len(evaluables)} objectif(s) évaluable(s))' if evaluables else "Aucun objectif évaluable"}{f" ; {n_non_eval} non évaluable(s), faute de données (raison indiquée), exclu(s) du taux" if n_non_eval else ""}{f" ; {sum(r['provisoire'] for r in ecarts)} en cours d'évaluation (partie non terminée)" if any(r["provisoire"] for r in ecarts) else ""}. Chaque valeur est mesurée sur les traces de la session.</p>
 <table><thead><tr><th></th><th>Objectif</th><th>Mesuré</th><th>Attendu</th><th>Écart</th><th>Statut du seuil</th></tr></thead><tbody>{peda_rows}</tbody></table>''' if ecarts else '<p class="note">Aucun objectif pédagogique défini dans ce scénario.</p>'}
 
 <h2>5. Décisions principales (CdC § 9)</h2>
@@ -221,7 +250,11 @@ simulation, non clinique (CdC § 9.1).</p>
 <th>Options envisagées (score)</th><th>Option retenue</th><th>Résultat observé</th></tr></thead>
 <tbody>{''.join(dec_rows) or '<tr><td colspan="8" class="note">Aucune décision validée au cours de la session.</td></tr>'}</tbody></table>
 
-<h2>6. Chronologie des événements clés</h2>
+<h2>6. Délais de décision et forfait</h2>
+{f"<p class='note'><b>{_e(issue)}</b></p>" if res is not None else ''}
+{f"<table><thead><tr><th>Tour</th><th>Phase</th><th>Camp</th><th>Heure serveur</th><th>Expirations</th><th>Événement</th></tr></thead><tbody>{''.join(delais_rows)}</tbody></table>" if delais_rows else '<p class="note">Aucun délai de décision expiré au cours de la session.</p>'}
+
+<h2>7. Chronologie des événements clés</h2>
 <table><thead><tr><th>Tour</th><th>Phase</th><th>Camp</th><th>Type</th><th>Événement</th></tr></thead>
 <tbody>{''.join(chrono) or '<tr><td colspan="5" class="note">Aucune décision enregistrée.</td></tr>'}</tbody></table>
 {f'<p class="note">… {tronques} événement(s) supplémentaire(s) non affiché(s) — voir l’export JSON du journal.</p>' if tronques else ''}

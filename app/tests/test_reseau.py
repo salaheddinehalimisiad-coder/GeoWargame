@@ -7,6 +7,9 @@ from wargame.moteur.partie import Ordre
 from wargame.reseau.client import ClientCommandant
 from wargame.reseau.serveur import ServeurArbitre
 from wargame.sig.hexgrid import Axial
+from tests.outils_p0 import tls_de_test
+
+TLS_SERVEUR, TLS_CLIENT, _ = tls_de_test()
 
 
 def _attendre(condition, timeout=2.0, pas=0.02):
@@ -20,7 +23,7 @@ def _attendre(condition, timeout=2.0, pas=0.02):
 
 def _serveur(graine=1):
     partie, ids = nouvelle(graine)
-    s = ServeurArbitre(partie, host="127.0.0.1", port=0)
+    s = ServeurArbitre(partie, host="127.0.0.1", port=0, tls=TLS_SERVEUR)
     port = s.demarrer()
     return s, partie, ids, port
 
@@ -28,7 +31,7 @@ def _serveur(graine=1):
 def test_connexion_hello_ok_attribue_le_camp():
     s, partie, ids, port = _serveur()
     try:
-        c = ClientCommandant("127.0.0.1", port, "bleu")
+        c = ClientCommandant("127.0.0.1", port, "bleu", tls=TLS_CLIENT)
         ok, erreur = c.connecter()
         assert ok, erreur
         assert c.camp == "blue"
@@ -41,9 +44,9 @@ def test_connexion_hello_ok_attribue_le_camp():
 def test_role_deja_connecte_est_refuse():
     s, partie, ids, port = _serveur()
     try:
-        c1 = ClientCommandant("127.0.0.1", port, "bleu")
+        c1 = ClientCommandant("127.0.0.1", port, "bleu", tls=TLS_CLIENT)
         assert c1.connecter()[0]
-        c2 = ClientCommandant("127.0.0.1", port, "bleu")
+        c2 = ClientCommandant("127.0.0.1", port, "bleu", tls=TLS_CLIENT)
         ok, erreur = c2.connecter()
         assert not ok and "blue" in erreur
         c1.fermer()
@@ -54,7 +57,7 @@ def test_role_deja_connecte_est_refuse():
 def test_echange_json_des_ordres():
     s, partie, ids, port = _serveur()
     try:
-        c = ClientCommandant("127.0.0.1", port, "bleu")
+        c = ClientCommandant("127.0.0.1", port, "bleu", tls=TLS_CLIENT)
         assert c.connecter()[0]
         c.envoyer_ordres([Ordre("b1", "mouvement", ids[Axial(1, 0)])])
         assert _attendre(lambda: "b1" in partie.ordres)
@@ -67,7 +70,7 @@ def test_echange_json_des_ordres():
 def test_filtrage_etat_percu_cache_l_ennemi_non_detecte():
     s, partie, ids, port = _serveur()
     try:
-        c = ClientCommandant("127.0.0.1", port, "bleu")
+        c = ClientCommandant("127.0.0.1", port, "bleu", tls=TLS_CLIENT)
         assert c.connecter()[0]
         assert _attendre(lambda: c.dernier_etat is not None)
         ids_vus = {u["id"] for u in c.dernier_etat["unites"]}
@@ -81,7 +84,7 @@ def test_filtrage_etat_percu_cache_l_ennemi_non_detecte():
 def test_anticheat_un_camp_ne_peut_pas_ordonner_les_unites_adverses():
     s, partie, ids, port = _serveur()
     try:
-        c = ClientCommandant("127.0.0.1", port, "bleu")
+        c = ClientCommandant("127.0.0.1", port, "bleu", tls=TLS_CLIENT)
         assert c.connecter()[0]
         c.envoyer_ordres([Ordre("r1", "mouvement", ids[Axial(4, 0)])])   # r1 appartient au camp Rouge
         time.sleep(0.2)
@@ -94,8 +97,8 @@ def test_anticheat_un_camp_ne_peut_pas_ordonner_les_unites_adverses():
 def test_resolution_wego_quand_les_deux_camps_ont_transmis():
     s, partie, ids, port = _serveur()
     try:
-        bleu = ClientCommandant("127.0.0.1", port, "bleu")
-        rouge = ClientCommandant("127.0.0.1", port, "rouge")
+        bleu = ClientCommandant("127.0.0.1", port, "bleu", tls=TLS_CLIENT)
+        rouge = ClientCommandant("127.0.0.1", port, "rouge", tls=TLS_CLIENT)
         assert bleu.connecter()[0]
         assert rouge.connecter()[0]
         bleu.envoyer_ordres([])

@@ -84,14 +84,42 @@ Conversions documentées dans `wargame/moteur/materiels.py` (pas de grille 5 km,
   blocage 60 s après 5 échecs ; fichier `config/securite.json` (non versionné).
 - Audit : `output/audit_arbitre.jsonl` (horodatage UTC, rôle, action, résultat).
 - Intégrité : empreinte SHA-256 du scénario consignée au chargement et reprise dans le REX.
-- Réseau : le serveur n'envoie à chaque camp que son état perçu ; un camp ne peut ordonner qu'à ses unités.
+- Comptes du lobby (`GestionnaireComptes`) : aucun mot de passe dans le code ; mot de passe défini sur le poste
+  Arbitre (premier lancement, bouton 🔑 pour les joueurs) ; un fichier antérieur est migré (sauvegarde
+  `comptes.json.avant_v2`) et chaque compte doit être redéfini ; verrouillage 60 s après 5 échecs, par compte et
+  par IP ; journal `config/audit_securite.jsonl` sans secret.
+- Connexions (`reseau/serveur.py`) : mode lobby entièrement authentifié ; `hello` sans authentification réservé
+  à la boucle locale (mode historique) ; jeton de session par connexion, renouvelé à chaque reprise, révoqué si
+  le même compte se reconnecte, expiré après 15 min d'inactivité ou 12 h ; chaque message est vérifié contre la
+  session et la connexion courantes (une connexion remplacée ou révoquée ne peut plus ordonner).
+- Web (`reseau/web_joueur.py`) : jeton dans l'en-tête `X-Session` (jamais dans l'URL), `sessionStorage` côté
+  navigateur, reprise après actualisation (`/api/resume`), entrées validées (types, bornes, taille), erreurs
+  génériques.
+- Réseau et brouillard : le serveur n'envoie à chaque camp que son état perçu ; un camp ne peut ordonner qu'à ses
+  unités. Les unités adverses sont des pistes pseudonymes (HMAC, sel propre à la partie), type révélé seulement si
+  la piste est précise. Le journal a une visibilité (`public`, `blue`, `red`, `arbitre`) et un texte propre au camp
+  (`journal.visible_par`, `journal.texte_pour`) ; les refus ROE envoyés aux joueurs n'utilisent que l'état perçu
+  (`EvaluationROE.message_joueur`).
+- Menace perçue (`moteur/menace.py`) : même calcul en solo (vue filtrée) et sur les postes réseau, à partir des
+  seules pistes (position estimée, type si identifié, précision, confiance).
+- Chiffrement (Q8, `reseau/tls.py`) : TCP 8765 en TLS, page web des joueurs en HTTPS (8443) ; TLS ≥ 1.2,
+  validation obligatoire du certificat côté client (`CERT_REQUIRED`, vérification du nom d'hôte). Autorité de
+  certification locale EC P-256 créée par l'Arbitre dans `config/tls/` (hors dépôt) ; certificat serveur
+  régénéré si l'IP change ou à moins de 30 jours de l'expiration. Le serveur HTTP 8080 (`ServeurAmorce`) ne
+  sert que le certificat public et son empreinte SHA-256, à vérifier hors bande. Voir `GUIDE_RESEAU_3_PC.md`.
+- Validation stricte des ordres reçus (`protocole.dict_vers_ordre`, `Partie.donner_ordre`) : sous-système visé
+  limité à `chenilles` / `armement` / `optique`, ordre non objet refusé.
+- ROE à l'ordre (`roe._cible_percue`) : la cible d'un ordre est la piste du camp sur la cellule visée ; statut,
+  IFF, LAD et légitime défense en découlent, sans lecture de la position réelle de l'adversaire.
 - Fonctionnement hors réseau ; aucune donnée classifiée.
 
 ## 5. Reproductibilité et qualité (CdC § 24)
 
 - Simulation déterministe à graine fixe (`Partie.graine`) : mêmes paramètres → mêmes transitions.
 - Géographie du scénario : `python scripts/construire_bouclier_frontiere.py`.
-- Tests : `pytest` (moteur, scénarios, réseau, IHM hors écran `QT_QPA_PLATFORM=offscreen`).
+- Tests : `python -m pytest` depuis la racine (`pytest.ini`) ou depuis `app/` (`app/pytest.ini`) — moteur,
+  scénarios, réseau, sécurité, IHM hors écran `QT_QPA_PLATFORM=offscreen`. `app/scripts/test_bout_en_bout.py`
+  est un script à exécution directe (écran réel), jamais collecté par pytest.
 - Intégration continue : `.github/workflows/tests.yml`.
 
 ## 6. Matrice de conformité au cahier des charges

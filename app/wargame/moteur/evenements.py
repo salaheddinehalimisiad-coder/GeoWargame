@@ -15,8 +15,11 @@ Déclencheurs (un seul par événement) :
   - `unite_detruite`     — conditionnel : une unité du camp indiqué a été détruite ;
   - `objectif_tenu_par`  — conditionnel : un objectif est occupé par le camp indiqué ;
   - `manuel`             — externe : déclenché par l'arbitre.
+Visibilité (lot P0) : `"visibilite": "public" | "blue" | "red" | "arbitre"` (défaut "arbitre"). L'en-tête
+« Événement : … » suit cette visibilité ; un effet `message` est adressé à son `camp` s'il est renseigné,
+sinon il suit la visibilité de l'événement. Un événement confidentiel n'est donc jamais montré à l'adversaire.
 Effets :
-  - `message` (+ `camp` destinataire, sinon tous) — inscrit au journal ;
+  - `message` (+ `camp` destinataire) — inscrit au journal ;
   - `posture_roe`        — change la posture d'engagement (avec annulation des tirs devenus non conformes).
 """
 from __future__ import annotations
@@ -34,6 +37,7 @@ class EvenementScenario:
     effets: list[dict] = field(default_factory=list)
     repetable: bool = False
     declenche_au_tour: int | None = None
+    visibilite: str = "arbitre"
 
     @property
     def manuel(self) -> bool:
@@ -45,8 +49,11 @@ class EvenementScenario:
         inconnus = set(decl) - set(DECLENCHEURS)
         if len(decl) != 1 or inconnus:
             raise ValueError(f"Événement {d.get('id')} : un déclencheur parmi {DECLENCHEURS} est requis")
+        vis = d.get("visibilite", "arbitre")
+        if vis not in ("public", "blue", "red", "arbitre"):
+            raise ValueError(f"Événement {d.get('id')} : visibilite doit valoir public, blue, red ou arbitre")
         return cls(str(d["id"]), str(d.get("nom", d["id"])), decl, list(d.get("effets", [])),
-                   bool(d.get("repetable", False)))
+                   bool(d.get("repetable", False)), visibilite=vis)
 
 
 def charger_evenements(liste: list[dict] | None) -> list[EvenementScenario]:

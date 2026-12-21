@@ -17,6 +17,8 @@ from wargame.moteur.visibilite import EtatPercu, Terrain, mettre_a_jour
 
 
 TYPES_ORDRE = ("mouvement", "attaque", "tir_cible", "veille", "overwatch")
+# sous-systèmes visables par un tir ciblé (clés de `Partie.NOMS_SOUS_SYSTEME`)
+SOUS_SYSTEMES_CIBLABLES = ("chenilles", "armement", "optique")
 
 
 class Phase(str, Enum):
@@ -77,13 +79,14 @@ class Partie:
     heure_debut_min: int = 0                                        # CdC § 8 : horloge configurable (minutes)
     evenements_scenario: list = field(default_factory=list)         # CdC § 8, § 15 : événements du scénario
     force_terminee: bool = False                                    # arrêt anticipé décidé par l'Arbitre
+    resultat_final: object = None                                   # forfait prononcé (delai_decision.ResultatFinal)
 
     def __post_init__(self):
         self.rng = random.Random(self.graine)
         self.terrain = Terrain(self.graphe.cells)
         self.percu = {c: EtatPercu(c) for c in Camp}
         self._tirs_combines: set[str] = set()       # unités ayant participé à un tir combiné ce tour
-        self._log(TypeEvt.SYSTEME, None, f"Début de partie : {len(self.unites)} unités.")
+        self._log(TypeEvt.SYSTEME, None, f"Début de partie : {len(self.unites)} unités.", visibilite="arbitre")
         self._instantane()
 
     def _instantane(self) -> None:
@@ -103,8 +106,11 @@ class Partie:
         m = self.heure_debut_min + (self.tour - 1) * self.minutes_par_tour
         return f"J+{m // 1440} {m % 1440 // 60:02d}h{m % 60:02d}"
 
-    def _log(self, t: TypeEvt, camp, msg: str, **d):
-        self.journal.ajouter(self.tour, self.phase.value, t, camp.value if isinstance(camp, Camp) else camp, msg, d)
+    def _log(self, t: TypeEvt, camp, msg: str, visibilite: str | None = None, message_camp: str | None = None, **d):
+        """Journalise un événement. `visibilite` restreint sa diffusion (voir `journal.visible_par`) ;
+        `message_camp` est le texte montré au camp, sans détail de vérité terrain (l'Arbitre voit `msg`)."""
+        self.journal.ajouter(self.tour, self.phase.value, t, camp.value if isinstance(camp, Camp) else camp, msg, d,
+                             visibilite=visibilite, message_camp=message_camp)
 
     def vivantes(self, camp: Camp | None = None) -> list[Unite]:
         return [u for u in self.unites.values() if u.stats.get("Santé", 100) > 0 and (camp is None or u.camp == camp)]
@@ -127,17 +133,33 @@ class Partie:
             raise RuntimeError(f"Type d'ordre inconnu : {o.type}")
         if o.type not in ("veille", "overwatch") and (o.cible_hex is None or o.cible_hex not in self.graphe.cells):
             raise RuntimeError(f"Cellule cible invalide : {o.cible_hex}")
+        if o.cible_systeme is not None:
+            # frontière métier : un sous-système mal formé ferait échouer la résolution du tour (P0-1)
+            if not isinstance(o.cible_systeme, str) or o.cible_systeme not in SOUS_SYSTEMES_CIBLABLES:
+                raise RuntimeError("Sous-système visé invalide (attendu : chenilles, armement ou optique).")
+            if o.type not in TYPES_TIR:
+                raise RuntimeError("Un sous-système ne se vise qu'avec un ordre de tir.")
         if o.type in TYPES_TIR:
             ev = evaluer_roe(self, u, o.cible_hex)
             if not ev.autorise and not (ev.requiert_autorisation and o.autorisation_commandement):
                 self._log(TypeEvt.SYSTEME, u.camp, f"SIAD/ROE : ordre de tir de {u.nom} refusé — {ev.message}",
+                          message_camp=f"SIAD/ROE : ordre de tir de {u.nom} refusé — {ev.message_joueur}",
                           unite=u.id, cible=o.cible_hex, roe=ev.statut, posture=self.posture_roe.value)
                 raise ViolationROE(ev)
             if not ev.autorise:
                 self._log(TypeEvt.SYSTEME, u.camp, f"SIAD/ROE : tir de {u.nom} autorisé par le Commandement "
                           f"de Région Militaire (dérogation ROE 2)", unite=u.id, cible=o.cible_hex, roe=ev.statut)
+        if o.type in TYPES_TIR and not self.contact_sur(u.camp, o.cible_hex):
+            # Brouillard de guerre (lot P0) : on ne tire que sur une cible CONNUE du camp. Sinon, l'issue du tir
+            # (engagement, pertes du tireur) révélerait une unité non détectée ; le refus est identique que la
+            # cellule soit vide ou occupée.
+            raise RuntimeError("aucun contact identifié par vos capteurs sur cette cellule : tir impossible")
         self.ordres[o.unite_id] = o
         self._log(TypeEvt.ORDRE, u.camp, f"{u.nom} : {o.type} vers {o.cible_hex}", unite=u.id, cible=o.cible_hex)
+
+    def contact_sur(self, camp: Camp, hex_id: int) -> bool:
+        """Le camp a-t-il un contact (piste) dont la position estimée est `hex_id` ?"""
+        return any(c.hex_estime == hex_id for c in self.percu[camp].contacts.values())
 
     def journaliser_decision(self, camp, message: str, **donnees) -> None:
         """Trace une décision (CdC § 9 et § 13) : situation perçue, informations disponibles, options
@@ -198,11 +220,14 @@ class Partie:
 
     def _appliquer_evenement(self, ev, cause: str) -> None:
         ev.declenche_au_tour = self.tour
-        self._log(TypeEvt.EVENEMENT, None, f"Événement : {ev.nom} ({cause})", evenement=ev.id, cause=cause,
-                  declencheur=dict(ev.declencheur))
+        vis = getattr(ev, "visibilite", "arbitre")
+        self._log(TypeEvt.EVENEMENT, None, f"Événement : {ev.nom} ({cause})", visibilite=vis, evenement=ev.id,
+                  cause=cause, declencheur=dict(ev.declencheur))
         for eff in ev.effets:
             if "message" in eff:
-                self._log(TypeEvt.EVENEMENT, eff.get("camp"), eff["message"], evenement=ev.id)
+                camp_eff = eff.get("camp")
+                self._log(TypeEvt.EVENEMENT, camp_eff, eff["message"],
+                          visibilite=camp_eff if camp_eff in ("blue", "red") else vis, evenement=ev.id)
             if "posture_roe" in eff:
                 self.changer_posture_roe(PostureROE(eff["posture_roe"]))
 
@@ -263,6 +288,8 @@ class Partie:
                                 deja_tire.add((v.id, u.id))
                                 self._log(TypeEvt.SYSTEME, v.camp,
                                           f"SIAD/ROE : tir d'opportunité de {v.nom} sur {hid} retenu — {ev.message}",
+                                          message_camp=f"SIAD/ROE : tir d'opportunité de {v.nom} sur {hid} retenu — "
+                                                       f"{ev.message_joueur}",
                                           unite=v.id, hex=hid, roe_veille=ev.statut)
                                 continue
                             deja_tire.add((v.id, u.id))
@@ -274,6 +301,8 @@ class Partie:
                             v.stats["Munitions"] = max(0, v.stats.get("Munitions", 100) - 15)
                             self._log(TypeEvt.ENGAGEMENT, v.camp,
                                       f"Tir d'opportunité (Overwatch) : {v.nom} intercepte {u.nom} en {hid} ({pertes} % de pertes)",
+                                      message_camp=f"Tir d'opportunité (Overwatch) : {v.nom} intercepte une unité "
+                                                   f"adverse en {hid}",
                                       attaquant=v.id, defenseur=u.id, pertes_def=pertes, overwatch=True)
                             if u.stats["Santé"] <= 0:
                                 self._log(TypeEvt.PERTE, u.camp, f"{u.nom} est détruite pendant sa manœuvre", unite=u.id)
@@ -377,6 +406,7 @@ class Partie:
         cible.stats["Santé"] = max(0, cible.stats["Santé"] - pertes)
         cible.stats["Morale"] = max(0, cible.stats.get("Morale", 100) - 10)
         self._log(TypeEvt.ENGAGEMENT, att.camp, f"{att.nom} frappe {cible.nom} ({pertes} % de pertes)",
+                  message_camp=f"{att.nom} frappe une unité adverse en {o.cible_hex}",
                   attaquant=att.id, defenseur=cible.id, pertes_def=pertes, indirect=True)
         if cible.stats["Santé"] <= 0:
             self._log(TypeEvt.PERTE, cible.camp, f"{cible.nom} est détruite", unite=cible.id)
@@ -395,7 +425,9 @@ class Partie:
         cible.sous_systemes[systeme] = max(0.0, cible.sous_systemes[systeme] - self.DEGATS_SOUS_SYSTEME)
         self._log(TypeEvt.ENGAGEMENT, att.camp,
                   f"{cible.nom} : {self.NOMS_SOUS_SYSTEME.get(systeme, systeme)} touché(e) "
-                  f"({cible.sous_systemes[systeme]:.0f} %)", unite=cible.id, systeme=systeme)
+                  f"({cible.sous_systemes[systeme]:.0f} %)",
+                  message_camp=f"{att.nom} : tir ciblé — {self.NOMS_SOUS_SYSTEME.get(systeme, systeme)} de la cible "
+                               f"touché(e)", unite=cible.id, systeme=systeme)
         return True
 
     def _combat(self):
@@ -440,6 +472,7 @@ class Partie:
             cible.stats["Santé"] = max(0, cible.stats["Santé"] - pertes_def)
             att.stats["Munitions"] = max(0, att.stats.get("Munitions", 100) - 15)
             self._log(TypeEvt.ENGAGEMENT, att.camp, f"{att.nom} attaque {cible.nom} (R = {res.rapport})",
+                      message_camp=f"{att.nom} engage une unité adverse en {cible.hex_id}",
                       attaquant=att.id, defenseur=cible.id, rapport=res.rapport,
                       pertes_att=res.pertes_attaquant, pertes_def=pertes_def)
             for u in (att, cible):
@@ -495,6 +528,7 @@ class Partie:
                           f"de Région Militaire (dérogation ROE 2)", unite=a.id, cible=cible.hex_id, roe=ev.statut)
                 continue
             self._log(TypeEvt.SYSTEME, camp, f"SIAD/ROE : ordre de tir de {a.nom} refusé — {ev.message}",
+                      message_camp=f"SIAD/ROE : ordre de tir de {a.nom} refusé — {ev.message_joueur}",
                       unite=a.id, cible=cible.hex_id, roe=ev.statut, posture=self.posture_roe.value, combinee=True)
             raise ViolationROE(ev)
         ids_attaquants = [a.id for a in attaquants]
@@ -504,6 +538,7 @@ class Partie:
         touche, res = combat.resoudre_attaque_combinee(attaquants, cible, self.graphe.cells[cible.hex_id], self.rng)
         if not touche or res is None:
             self._log(TypeEvt.ENGAGEMENT, camp, f"Tir combiné de {len(attaquants)} unités sur {cible.nom} : manqué",
+                      message_camp=f"Tir combiné de {len(attaquants)} unités sur une unité adverse en {cible.hex_id} : manqué",
                       attaquants=ids_attaquants, cible=cible.id, combinee=True)
             return False, 0.0
         cible.stats["Santé"] = max(0, cible.stats["Santé"] - res.pertes_defenseur)
@@ -511,6 +546,7 @@ class Partie:
         self._log(TypeEvt.ENGAGEMENT, camp,
                   f"Tir combiné de {len(attaquants)} unités sur {cible.nom} ({res.pertes_defenseur} % de pertes, "
                   f"R = {res.rapport})",
+                  message_camp=f"Tir combiné de {len(attaquants)} unités sur une unité adverse en {cible.hex_id}",
                   attaquants=ids_attaquants, defenseur=cible.id, pertes_def=res.pertes_defenseur, combinee=True)
         if cible.stats["Santé"] <= 0:
             self._log(TypeEvt.PERTE, cible.camp, f"{cible.nom} est détruite", unite=cible.id)
