@@ -29,7 +29,9 @@ from wargame.moteur.aide_decision import evaluer_options_deplacement, evaluer_pr
 from wargame.moteur.bilan import indicateurs, rapport_de_force
 from wargame.moteur.capteurs_overlay import halos_camp
 from wargame.moteur.deplacement import Graphe, calculer_carte_menace
-from wargame.moteur.journal import TypeEvt
+from wargame.moteur.delai_decision import GestionnaireDelais, appliquer_resultat, journaliser_expirations
+from wargame.moteur.journal import TypeEvt, visible_par
+from wargame.moteur.menace import carte_menace_estimee, force_estimee, pistes_du_camp
 from wargame.moteur.partie import Ordre, Partie, Phase
 from wargame.moteur.roe import LIBELLES_ROE, LigneArretDefinie, PostureROE, ViolationROE
 from wargame.moteur.unites import PROFILS, SEUIL_PANNE, Camp, Unite
@@ -39,14 +41,17 @@ from wargame.sig.carte import FICHE, Carte
 from wargame.ui import style
 from wargame.ui import thematique as th
 from wargame.ui.aide_decision_widget import AideDecisionWidget
-from wargame.ui.audio import GestionnaireAudio
+from wargame.ui.audio import GestionnaireAudio, qsettings_application
+from wargame.ui.overlay_alerte import STATUT_VERROU, EcranResultat, FullScreenAlertOverlay
+from wargame.ui.reglages_son import ajouter_menu_son
 from wargame.ui.board3d import Board3D
 from wargame.ui.carte_view import CarteView
 from wargame.ui.cible_dialog import SubsystemTargetDialog
 from wargame.ui.combined_attack_panel import PanneauAttaqueCombinee
 from wargame.ui.fiche_unite import SOUS_SYSTEMES_AFFICHES, remplir_jauges_et_systemes, vider_layout
 from wargame.ui.hex_hud import HexHud
-from wargame.ui.pages_siad import INDICATEURS, PageAnalyse, PageRapports, creer_table_lecture as _table
+from wargame.ui.pages_siad import (INDICATEURS, PageAnalyse, PageRapports, construire_debrief,
+                                   creer_table_lecture as _table, valeur_indicateur_vue)
 from wargame.ui.panneau_bas import ControleurPanneauBas, DelegueHtml, ligne_journal
 from wargame.ui.widgets import JaugeRapportForce, Panneau, colonne, jauge
 from wargame.ui import tableau_bord as tbd
@@ -58,6 +63,40 @@ ETATS_PHASE = {Phase.ORDRES: ("pastille_ok", "PHASE D'ORDRES"),
                Phase.CAPTEURS: ("pastille_attente", "MOUVEMENT & DÉTECTION"),
                Phase.COMBAT: ("pastille_alerte", "RÉSOLUTION DU COMBAT"),
                Phase.FIN: ("pastille_ok", "FIN DE TOUR")}
+
+def briefings_par_camp(path, sc) -> dict[str, dict]:
+    """Ce que chaque poste joueur peut connaître de sa mission (diffusé par `protocole.etat_percu_vers_message`) :
+    - la description de mission du scénario, au SEUL camp pour lequel elle est rédigée (clé « side » du fichier,
+      à défaut camp soumis à la doctrine) ;
+    - les objectifs attribués à ce camp (« camp ») et les objectifs sans camp (communs) : cellule, valeur, libellé.
+    Jamais : l'état de contrôle des objectifs (calculé sur la vérité terrain), les sources, ni rien de l'adversaire."""
+    import json
+    try:
+        brut = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        brut = {}
+    camp_mission = str(brut.get("side") or (sc.doctrine or {}).get("camp") or "").lower()
+    briefings = {}
+    for camp in ("blue", "red"):
+        objectifs = [{"hex": int(o["hexId"]), "valeur": int(o.get("value", 10)),
+                      "description": str(o.get("description", ""))[:200],
+                      "tours_requis": int(o.get("tours_requis", 0))}
+                     for o in sc.objectives if "hexId" in o and str(o.get("camp") or camp).lower() == camp]
+        briefings[camp] = {"mission": (sc.description or "")[:1200] if camp == camp_mission else "",
+                           "scenario": sc.name, "objectifs": objectifs}
+    return briefings
+
+
+# Navigation secondaire : onglet du panneau inférieur et hauteur du panneau associés à chaque page principale
+# (source de vérité unique, utilisée par `MainWindow.naviguer`).
+ONGLET_BAS_PAR_ESPACE = {
+    "situation": ("tableau", "normal"),        # situation courante : indicateurs de synthèse
+    "planification": ("journal", "normal"),    # ordres et événements à mesure de la préparation
+    "simulation": ("rejeu", "agrandi"),         # simulation = rejeu des tours passés
+    "decision": ("tableau", "normal"),          # décision : indicateurs + panneau Aide à la décision
+    "analyse": ("tableau", "reduit"),           # la page Analyse occupe l'espace ; onglet cohérent conservé
+    "rapports": ("debriefing", "reduit"),       # la page Rapports occupe l'espace ; débriefing associé
+}
 
 # Espaces de travail (barre de navigation) : clé, icône, libellé, raccourci
 ESPACES = [("situation", "◉", "Situation", "Alt+1"), ("planification", "☷", "Planification", "Alt+2"),
@@ -110,8 +149,18 @@ class MainWindow(QMainWindow):
         self.controles_carte.recentrer.connect(lambda: self.view.fit())
         self.controles_carte.calques.connect(self._ouvrir_calques)
         self.setCentralWidget(self._pile_vues)
+        # alerte « délai de décision expiré » (solo) : couvre la zone de travail du décideur, jamais les commandes
+        # d'arbitrage (barres d'outils, menus, panneaux)
+        self.delais = GestionnaireDelais()
+        self.overlay_delai = FullScreenAlertOverlay(self._pile_vues)
+        self.overlay_delai.reconnue.connect(self._reconnaitre_expiration_solo)
+        self.ecran_resultat = EcranResultat(self._pile_vues)
+        self.ecran_resultat.reconnue.connect(self._reconnaitre_resultat_arbitre)
+        self.ecran_resultat.voir_resultats.connect(self._voir_resultats_arbitre)
+        self.notifications_arbitre: list[tuple[str, str]] = []
         self.hud = HexHud(self.view)
-        self.audio = GestionnaireAudio(self)
+        self.audio = GestionnaireAudio(self, qsettings=qsettings_application())
+        self.audio.camp_vue = self.vue_camp            # vue Arbitre au démarrage : règles de visibilité de la vue
         self._barre_commande()
         self._panneau_carte()
         self._panneau_details()
@@ -146,8 +195,9 @@ class MainWindow(QMainWindow):
                        objectName="titre_app")
         titre.setToolTip(f"{NOM_SYSTEME} — {SOUS_TITRE} (wargame géospatial, PFE EMP / CNEST, option SIAD)")
         tb.addWidget(emb)
-        tb.addWidget(titre)
+        self._act_titre_app = tb.addWidget(titre)
         tb.addSeparator()
+        self._barre_entete = tb
         self.nav_boutons: dict[str, QToolButton] = {}
         groupe = QButtonGroup(self)
         groupe.setExclusive(True)
@@ -210,11 +260,13 @@ class MainWindow(QMainWindow):
         self.vue.currentIndexChanged.connect(lambda: self._set_vue(self.vue.currentData()))
         self.ia_rouge = QCheckBox("IA Force hostile")
         self.ia_rouge.setChecked(True)
-        tb_sit.addWidget(QLabel("VUE", objectName="etiquette"))
+        self._barre_situation = tb_sit
+        self._acts_etiquettes = [tb_sit.addWidget(QLabel("VUE", objectName="etiquette"))]
+        self.vue.setToolTip("Vue : Arbitre (état réel) ou état perçu d'un camp (brouillard de guerre)")
         tb_sit.addWidget(self.vue)
         tb_sit.addWidget(self.ia_rouge)
         tb_sit.addSeparator()
-        tb_sit.addWidget(QLabel("RAPPORT DE FORCE", objectName="etiquette"))
+        self._acts_etiquettes.append(tb_sit.addWidget(QLabel("RAPPORT DE FORCE", objectName="etiquette")))
         bop = QWidget()
         lb = QHBoxLayout(bop)
         lb.setContentsMargins(0, 0, 0, 0)
@@ -223,6 +275,7 @@ class MainWindow(QMainWindow):
         self.jauge_force = JaugeRapportForce()
         self.jauge_force.setMinimumWidth(130)
         self.jauge_force.setMaximumWidth(190)
+        self.jauge_force.setToolTip("Rapport de force (potentiel de combat ANP / FH ; estimé en vue filtrée)")
         lb.addWidget(self.jauge_force)
         lb.addWidget(QLabel("FH", objectName="bop_rouge"))
         self.lbl_combat_pct = QLabel("50% — 50%", objectName="sous_titre")
@@ -230,7 +283,7 @@ class MainWindow(QMainWindow):
         lb.addWidget(self.lbl_combat_pct)
         tb_sit.addWidget(bop)
         tb_sit.addSeparator()
-        tb_sit.addWidget(QLabel("POSTURE ROE", objectName="etiquette"))
+        self._acts_etiquettes.append(tb_sit.addWidget(QLabel("POSTURE ROE", objectName="etiquette")))
         self.roe_box = QComboBox()
         for posture in PostureROE:
             self.roe_box.addItem(LIBELLES_ROE[posture], posture)
@@ -268,7 +321,7 @@ class MainWindow(QMainWindow):
         self._minuteur_auto = QTimer(self)
         self._minuteur_auto.setInterval(2000)
         self._minuteur_auto.timeout.connect(self._tic_auto)
-        tb_sit.addWidget(QLabel("TEMPS", objectName="etiquette"))
+        self._acts_etiquettes.append(tb_sit.addWidget(QLabel("TEMPS", objectName="etiquette")))
         tb_sit.addWidget(self.b_auto)
         tb_sit.addWidget(self.vitesse_auto)
         tb_sit.addWidget(self.bouton)
@@ -284,7 +337,9 @@ class MainWindow(QMainWindow):
         d = QDockWidget(titre, self)
         d.setObjectName(nom)
         d.setWidget(widget)
-        d.setFeatures(QDockWidget.DockWidgetMovable | QDockWidget.DockWidgetClosable | QDockWidget.DockWidgetFloatable)
+        # pas de DockWidgetFloatable : un double-clic sur le titre détachait le panneau en petite fenêtre native
+        # posée sur la carte (fiches Alpha/Bravo comprimées) ; les panneaux restent déplaçables dans la fenêtre
+        d.setFeatures(QDockWidget.DockWidgetMovable | QDockWidget.DockWidgetClosable)
         self.addDockWidget(zone, d)
         return d
 
@@ -410,7 +465,7 @@ class MainWindow(QMainWindow):
         self.cb_verite = QCheckBox("Superposer Vérité Terrain (Arbitre)")
         self.cb_verite.setToolTip("Au rejeu, superpose en rouge translucide la position réelle des unités ennemies "
                                   "à la situation perçue sous brouillard (vue Bleu ou Rouge) : révèle les surprises tactiques.")
-        self.cb_verite.toggled.connect(lambda _v: self._rejouer(self.curseur.value()))
+        self.cb_verite.toggled.connect(self._basculer_verite)
         self.rejeu_ecart = QLabel("", objectName="sous_titre")
         self.rejeu_ecart.setWordWrap(True)
         rl.addWidget(self.rejeu_titre)
@@ -434,9 +489,13 @@ class MainWindow(QMainWindow):
         bw = QWidget()
         self.onglet_debrief = bw
         bl = QVBoxLayout(bw)
-        self.debrief = _table(len(INDICATEURS), ["Indicateur", "Bleu", "Rouge"])
-        for i, (_, l) in enumerate(INDICATEURS):
-            self.debrief.setItem(i, 0, QTableWidgetItem(l))
+        # résultat de mission (sans attribuer de victoire en cours de partie), puis bilan structuré en sections
+        self.debrief_mission = QLabel("", objectName="sous_titre")
+        self.debrief_mission.setWordWrap(True)
+        self.debrief_mission.setTextFormat(Qt.RichText)
+        bl.addWidget(self.debrief_mission)
+        self.debrief = _table(0, ["Indicateur", "Bleu", "Rouge", "Période"])
+        self._lignes_debrief = construire_debrief(self.debrief)
         exp = QPushButton("Exporter le journal… (rapport REX HTML / JSON)")
         exp.setToolTip("Rapport de retour d'expérience (After Action Review) HTML imprimable, ou journal brut JSON.")
         exp.clicked.connect(self._exporter_journal)
@@ -455,6 +514,67 @@ class MainWindow(QMainWindow):
         self.setCorner(Qt.BottomRightCorner, Qt.BottomDockWidgetArea)
         self.resizeDocks([self.dock_suivi], [200], Qt.Vertical)
 
+    # ---------------------------------------------------------------- barres adaptatives
+    @staticmethod
+    def _largeur_requise(tb: QToolBar) -> int:
+        """Largeur nécessaire pour afficher tous les éléments VISIBLES de la barre sans débordement."""
+        largeurs = [tb.widgetForAction(a).sizeHint().width() if tb.widgetForAction(a) is not None else 8
+                    for a in tb.actions() if a.isVisible()]
+        m = tb.contentsMargins()
+        poignee = tb.style().pixelMetric(tb.style().PixelMetric.PM_ToolBarHandleExtent)
+        return sum(max(0, l) for l in largeurs) + tb.layout().spacing() * max(0, len(largeurs) - 1)             + m.left() + m.right() + poignee
+
+    def _appliquer_niveau_barres(self, entete: int, situation: int) -> None:
+        compact = entete >= 1
+        self._act_titre_app.setVisible(not compact)
+        if compact != getattr(self, "_statut_compact", False):
+            self._statut_compact = compact
+            if self.partie:
+                p = self.partie
+                tour_txt = f"Tour {min(p.tour, p.tour_max)}/{p.tour_max}"
+                self.statut_sim.setText(tour_txt if compact else
+                                        f"● {'Terminée' if p.terminee() else 'En cours'} · {tour_txt}")
+        for cle, ic, lib, sc in ESPACES:
+            # 0-1 : icône + libellé ; 2 : libellé seul (les mots restent lisibles) ; 3 : icône seule + info-bulle
+            bouton = self.nav_boutons[cle]
+            texte = ic if entete >= 3 else lib if entete == 2 else f"{ic}  {lib}"
+            if bouton.text() != texte:
+                bouton.setText(texte)
+                bouton.setShortcut(sc)          # setText() efface le raccourci d'un QAbstractButton (Alt+1…6)
+        for act in self._acts_etiquettes:
+            act.setVisible(situation < 1)
+
+    def _adapter_barres(self) -> None:
+        """Barres de commande adaptées à la largeur : on retire d'abord le décoratif et le redondant (titre texte,
+        étiquettes, préfixe d'état), puis les libellés de navigation (icônes + info-bulles). Les actions principales
+        (horloge, Terminer, chrono, Valider les ordres) ne passent jamais dans le menu de débordement.
+        Niveaux de l'en-tête : 1 titre texte masqué + statut abrégé ; 2 libellés sans icône ; 3 icônes seules."""
+        if not hasattr(self, "_barre_entete"):
+            return
+        largeur = self.width()
+        niv_e = niv_s = 0
+        self._appliquer_niveau_barres(niv_e, niv_s)
+        while niv_e < 3 and self._largeur_requise(self._barre_entete) > largeur:
+            niv_e += 1
+            self._appliquer_niveau_barres(niv_e, niv_s)
+        if self._largeur_requise(self._barre_situation) > largeur:
+            niv_s = 1
+            self._appliquer_niveau_barres(niv_e, niv_s)
+        self._niveaux_barres = (niv_e, niv_s)
+
+    def resizeEvent(self, e) -> None:
+        super().resizeEvent(e)
+        self._adapter_barres()
+
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        if not getattr(self, "_panneau_bas_dimensionne", False):
+            # au premier affichage (fenêtre maximisée) : panneau de suivi à ~26 % de la hauteur, pour laisser la
+            # carte et le panneau d'aide à la décision lisibles ; Ctrl+J / □ restent disponibles
+            self._panneau_bas_dimensionne = True
+            QTimer.singleShot(0, lambda: self.resizeDocks([self.dock_suivi], [max(180, int(self.height() * 0.26))],
+                                                          Qt.Vertical))
+
     def _menus(self) -> None:
         m = self.menuBar().addMenu("&Fichier")
         m.addAction(QAction("Ouvrir une carte…", self, shortcut=QKeySequence.Open, triggered=self._ask_carte))
@@ -463,9 +583,9 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         m.addAction(QAction("Quitter", self, shortcut=QKeySequence.Quit, triggered=self.close))
         a = self.menuBar().addMenu("&Affichage")
-        self.act_voix = QAction("Annonces radio en arabe", self, checkable=True, checked=True)
-        self.act_voix.toggled.connect(lambda v: setattr(self.audio, "voix_actives", v))
-        a.addAction(self.act_voix)
+        # Son : voix, alertes du chronomètre et volumes (réglages conservés par QSettings)
+        self.actions_son = ajouter_menu_son(self, a, self.audio)
+        self.act_voix = self.actions_son["voix"]       # nom conservé (compatibilité)
         for d, sc in ((self.dock_carte, "Ctrl+1"), (self.dock_details, "Ctrl+2"), (self.dock_suivi, "Ctrl+3")):
             act = d.toggleViewAction()
             act.setShortcut(sc)
@@ -489,6 +609,11 @@ class MainWindow(QMainWindow):
         arb.addSeparator()
         self.act_menace = QAction("Afficher la carte de menace (Threat Heatmap)", self, checkable=True, triggered=self._toggle_menace)
         arb.addAction(self.act_menace)
+        arb.addSeparator()
+        arb.addAction(QAction("Registre des délais de décision (expirations, forfait)…", self,
+                              triggered=self._ouvrir_registre_delais))
+        arb.addAction(QAction("Résultats du combat (fin de partie par forfait)…", self,
+                              triggered=self._voir_resultats_arbitre))
         arb.addSeparator()
         arb.addAction(QAction("Déclencher un événement du scénario…", self, triggered=self._arbitre_evenement))
         arb.addAction(QAction("⏹ Terminer la partie immédiatement", self, triggered=self._terminer_partie_arbitre))
@@ -521,7 +646,7 @@ class MainWindow(QMainWindow):
         """Exporte la situation courante en scénario rechargeable (même format que `Scenario.load`) : on
         repart du fichier source (doctrine, ORBAT, temps, événements, objectifs…) et on n'y remplace que
         les unités (position, état, matériel), la posture ROE, l'heure de départ et les tours restants."""
-        if not self.partie:
+        if not self.partie or not self._acces_donnees_reelles("enregistrer_scenario", "Enregistrement du scénario"):
             return
         f, _ = QFileDialog.getSaveFileName(self, "Enregistrer le scénario", str(SCENARIO_DIR / "scenario_sauvegarde.json"), "JSON (*.json)")
         if not f:
@@ -538,6 +663,16 @@ class MainWindow(QMainWindow):
             source_unites=getattr(self, "_source_unites", None),
             nom_scenario=getattr(self, "nom_scenario", "Scénario"),
         )
+
+    def _acces_donnees_reelles(self, action: str, libelle: str) -> bool:
+        """Contrôle des sorties contenant la vérité terrain (exports REX / JSON, scénario, superposition) : en vue
+        Arbitre, déjà autorisée par `_set_vue` ; en vue filtrée (Bleu / Rouge), même contrôle que le passage en
+        vue Arbitre. Le refus est vérifié AVANT tout dialogue de fichier : rien n'est créé ni écrasé."""
+        if self.vue_camp is None or self._autoriser("voir_etat_reel", operation=action):
+            return True
+        self.statusBar().showMessage(f"{libelle} refusé : contient l'état réel, réservé à l'Arbitre "
+                                     f"(vue actuelle : {NOMS_CAMP.get(self.vue_camp, self.vue_camp)}).", 8000)
+        return False
 
     def _autoriser(self, action: str, **details) -> bool:
         """Contrôle d'accès des actions d'arbitrage (CdC § 20) : mot de passe si configuré, audit systématique."""
@@ -649,8 +784,11 @@ class MainWindow(QMainWindow):
             self.view.set_overlay({})
             return
         camp_ennemi = Camp.ROUGE if self.vue_camp == "blue" else Camp.BLEU
-        from wargame.moteur.deplacement import calculer_carte_menace
-        menace = calculer_carte_menace(self.partie.vivantes(), self.partie.graphe, camp_ennemi)
+        if self.vue_camp is None:
+            menace = calculer_carte_menace(self.partie.vivantes(), self.partie.graphe, camp_ennemi)   # Arbitre : réel
+        else:
+            # vue filtrée : menace projetée par les seuls contacts du camp (brouillard de guerre respecté)
+            menace = carte_menace_estimee(pistes_du_camp(self.partie, Camp(self.vue_camp)), self.partie.graphe)
         overlay = {}
         for hid, val in menace.items():
             if val > 0:
@@ -768,12 +906,15 @@ class MainWindow(QMainWindow):
         self.params_temps = params_temps
         self.minuteur = MinuteurDecision(params_temps.delai_decision_s)
         self.minuteur.demarrer()
+        self.delais = GestionnaireDelais()             # demandes de décision de cette partie (solo)
+        self.overlay_delai.masquer()
+        self.ecran_resultat.masquer()
         self._appliquer_doctrine(sc.doctrine)
         from wargame.moteur.journal import TypeEvt as _T
         from wargame.securite import empreinte_fichier
         empreinte = empreinte_fichier(path)
         self.partie._log(_T.SYSTEME, None, f"Scénario chargé : {sc.name} (SHA-256 {empreinte[:16]}…)",
-                         scenario=str(Path(path).name), empreinte_sha256=empreinte)
+                         visibilite="arbitre", scenario=str(Path(path).name), empreinte_sha256=empreinte)
         self.empreinte_scenario = empreinte
         if not self.acces.configure:
             self.statusBar().showMessage("Sécurité : aucun mot de passe arbitre défini (Arbitrage ▸ Définir le "
@@ -787,6 +928,7 @@ class MainWindow(QMainWindow):
         self.partie.parametres_cda = dict(sc.cda)
         self.mission_scenario = sc.description or " · ".join(
             o.get("description", "") for o in sc.objectives if o.get("description")) or sc.name
+        self.partie.briefings = briefings_par_camp(path, sc)
         self._rafraichir()
         if self.serveur is not None:
             self.serveur.changer_partie(self.partie)
@@ -794,6 +936,9 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Scénario", f"Le scénario « {sc.name} » ne place aucune unité sur cette "
                                 "carte : aucune partie ne peut être jouée.")
         self.statusBar().showMessage(f"Scénario « {sc.name} » : {len(unites)} unités placées sur {len(sc.units)}.", 8000)
+        # lisibilité : ouvrir sur la zone d'opérations (unités) plutôt que sur toute la carte ; F = carte entière
+        zone = [u.hex_id for u in unites.values()] if isinstance(unites, dict) else [u.hex_id for u in unites]
+        QTimer.singleShot(0, lambda z=zone: self.view.cadrer_sur(z))
         return len(unites)
 
     # ================================================================ partie
@@ -824,6 +969,8 @@ class MainWindow(QMainWindow):
         self.horloge.setToolTip(f"Tour {p.tour:02d}/{p.tour_max:02d} — heure de manœuvre {p.heure}")
         self._maj_rapport_force()
         objet, texte = ETATS_PHASE.get(p.phase, ("pastille", p.phase.value))
+        if p.terminee():                    # fin de partie : ne plus annoncer une phase d'ordres
+            objet, texte = "pastille_alerte", "PARTIE TERMINÉE"
         self.phase_lbl.setText(texte)
         self.phase_lbl.setObjectName(objet)
         self.phase_lbl.style().unpolish(self.phase_lbl)
@@ -969,26 +1116,57 @@ class MainWindow(QMainWindow):
         `MainWindow::showFireEffect` (prototype C++, `D:\\WarGameQt\\src\\MainWindow.cpp`). Les
         événements sans coordonnées utilisables (cible hors de portée, aucun contact connu, tir
         ciblé sur sous-système sans l'événement d'engagement principal associé) sont ignorés : rien
-        à animer visuellement pour eux."""
+        à animer visuellement pour eux.
+        Brouillard de guerre (vue Bleu / Rouge) : voir `_tir_presentable` — aucune animation ne trace la position
+        réelle d'une unité que le camp ne voit pas."""
         for e in evenements:
-            if e.type != TypeEvt.ENGAGEMENT:
-                continue
-            att = partie.unites.get(e.donnees.get("attaquant"))
-            if att is None:
-                continue
-            def_id = e.donnees.get("defenseur")
-            if def_id is not None:
-                cible = partie.unites.get(def_id)
-                if cible is None:
-                    continue
-                hex_cible = cible.hex_id
-                succes = e.donnees.get("pertes_def", 0) > 0
-            else:
-                hex_cible = e.donnees.get("hex")
-                if hex_cible is None:
-                    continue
-                succes = False
-            self.view.declencher_tir(att.hex_id, hex_cible, att.type, succes)
+            tir = self._tir_presentable(e, partie)
+            if tir is not None:
+                self.view.declencher_tir(*tir)
+
+    def _position_presentable(self, u, partie: Partie) -> int | None:
+        """Cellule où la vue courante peut montrer l'unité `u` : réelle en vue Arbitre et pour une unité amie ;
+        pour une unité adverse, position ESTIMÉE de la piste (comme sur la carte) ; None si non détectée."""
+        if self.vue_camp is None or u.camp.value == self.vue_camp:
+            return u.hex_id
+        c = partie.percu[Camp(self.vue_camp)].contacts.get(u.id)
+        return int(c.hex_estime) if c is not None else None
+
+    def _tir_presentable(self, e, partie: Partie) -> tuple[int, int, str, bool] | None:
+        """(cellule du tireur, cellule de la cible, type affiché, succès) d'un ENGAGEMENT pour la vue courante, ou None.
+        En vue filtrée : événement non visible du camp (`visible_par`) -> rien ; tireur ou cible adverses non
+        détectés -> rien (pas de faisceau partant d'une position cachée) ; adverses détectés -> position estimée et
+        type perçu (identifié seulement sur piste précise). Couche de présentation seulement : la simulation, la
+        visibilité tactique et le journal ne sont pas modifiés."""
+        if e.type != TypeEvt.ENGAGEMENT:
+            return None
+        if self.vue_camp is not None and not visible_par(e, self.vue_camp):
+            return None
+        att = partie.unites.get(e.donnees.get("attaquant"))
+        if att is None:
+            return None
+        hex_att = self._position_presentable(att, partie)
+        if hex_att is None:
+            return None
+        def_id = e.donnees.get("defenseur")
+        if def_id is not None:
+            cible = partie.unites.get(def_id)
+            if cible is None:
+                return None
+            hex_cible = self._position_presentable(cible, partie)
+            if hex_cible is None:
+                return None
+            succes = e.donnees.get("pertes_def", 0) > 0
+        else:
+            hex_cible = e.donnees.get("hex")
+            if hex_cible is None:
+                return None
+            succes = False
+        type_aff = att.type
+        if self.vue_camp is not None and att.camp.value != self.vue_camp:
+            from wargame.moteur.menace import type_percu
+            type_aff = type_percu(partie.percu[Camp(self.vue_camp)].contacts[att.id].precision_cellules, att.type)
+        return hex_att, hex_cible, type_aff, succes
 
     def _cible_connue(self, hex_id: int, camp_tireur: str):
         """Unité adverse visée sur `hex_id`, telle que le camp tireur la CONNAÎT : vérité terrain en vue
@@ -1069,14 +1247,15 @@ class MainWindow(QMainWindow):
             touche, pertes = p.attaque_combinee(list(self._selection_combinee), cible_id)
         except ViolationROE as exc:
             ev = exc.evaluation
+            texte = ev.message if self.vue_camp is None else (ev.message_joueur or ev.message)
             if ev.requiert_autorisation:
                 self.audio.annoncer("roe_alerte")
             accorde = ev.requiert_autorisation and QMessageBox.question(
                 self, "Confirmation — Commandement de Région Militaire",
-                f"{ev.message}\n\nLe Commandement de Région Militaire confirme-t-il l'engagement ?",
+                f"{texte}\n\nLe Commandement de Région Militaire confirme-t-il l'engagement ?",
                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes
             if not accorde:
-                self.statusBar().showMessage(f"⛔ Tir combiné refusé — {ev.message}", 10000)
+                self.statusBar().showMessage(f"⛔ Tir combiné refusé — {texte}", 10000)
                 self._remplir_journal()
                 self._maj_tableau_bord()
                 return
@@ -1117,11 +1296,11 @@ class MainWindow(QMainWindow):
         t = self.filtre_journal.currentData()
         self.journal.clear()
         for e in self.partie.journal.evenements[:jusqua]:
-            if self.vue_camp is not None and e.camp not in (None, self.vue_camp):
+            if not visible_par(e, self.vue_camp):
                 continue
             if t is not None and e.type != t:
                 continue
-            brut, riche = ligne_journal(e)
+            brut, riche = ligne_journal(e, self.vue_camp, self.partie.tour_max)
             it = QListWidgetItem(brut)
             it.setData(DelegueHtml.ROLE_HTML, riche)
             self.journal.addItem(it)
@@ -1130,9 +1309,40 @@ class MainWindow(QMainWindow):
     def _maj_debrief(self) -> None:
         p = self.partie
         ind = indicateurs(p)
-        for i, (k, _) in enumerate(INDICATEURS):
+        vue = self.vue_camp
+        # vue filtrée : la colonne du camp adverse ne montre que ce que ce camp peut connaître (pas de vérité terrain)
+        for j, camp in enumerate(("blue", "red"), start=1):
+            nom = "Bleu" if camp == "blue" else "Rouge"
+            self.debrief.horizontalHeaderItem(j).setText(nom if vue in (None, camp) else f"{nom} (perçu)")
+        tours = f"{min(p.tour, p.tour_max)}/{p.tour_max}"
+        if not p.terminee():
+            mission = (f"<b>Résultat de mission</b> : partie en cours (tour {tours}). Les objectifs de fin d'exercice "
+                       "seront évalués à la fin de la partie ; les valeurs ci-dessous sont celles du tour courant.")
+        else:
+            ami = vue or "blue"
+            ctrl = p.controle_objectifs()
+            tenus = [h for h, c in ctrl.items() if c == ami]
+            if vue is None:
+                detail = " ; ".join(f"cellule {h} : {('tenue par ' + NOMS_CAMP[c]) if c else 'non tenue'}"
+                                    for h, c in ctrl.items()) or "aucun objectif"
+            else:                                   # vue filtrée : seule la situation de NOS forces est affichée
+                detail = (f"{len(tenus)} objectif(s) sur {len(ctrl)} tenu(s) par nos forces" if ctrl
+                          else "aucun objectif")
+            mission = (f"<b>Résultat de mission</b> : partie terminée ({tours} tours). État final des objectifs "
+                       f"du scénario : {detail}. Aucune victoire n'est déduite des seules pertes.")
+            res = getattr(p, "resultat_final", None)
+            if res is not None:                     # forfait : résultat officiel, indépendant de la situation militaire
+                mission = (f"<b>Résultat officiel</b> : {'DOUBLE FORFAIT — AUCUN VAINQUEUR' if res.type == 'double_forfait' else 'victoire ' + NOMS_CAMP.get(res.vainqueur, res.vainqueur) + ' par forfait'}"
+                           f" — {res.motif} ({res.prononce_a}).<br>" + mission)
+        self.debrief_mission.setText(mission)
+        for k, i in self._lignes_debrief.items():
             for j, camp in enumerate(("blue", "red"), start=1):
-                self.debrief.setItem(i, j, QTableWidgetItem(str(ind[camp][k])))
+                it = QTableWidgetItem(valeur_indicateur_vue(p, ind, k, camp, vue))
+                if vue not in (None, camp):
+                    it.setForeground(QColor(style.MUTED))
+                    it.setToolTip("Information du camp adverse : seules les pertes constatées par vos forces sont "
+                                  "connues ; les autres valeurs ne le sont pas (brouillard de guerre).")
+                self.debrief.setItem(i, j, it)
         au_present = self.curseur.value() == self.curseur.maximum()
         self.curseur.blockSignals(True)
         self.curseur.setMaximum(max(0, len(p.historique) - 1))
@@ -1205,8 +1415,16 @@ class MainWindow(QMainWindow):
             self.vue.setCurrentIndex([k for _l, k in VUES].index(self.vue_camp))
             self.vue.blockSignals(False)
             return
+        cb = getattr(self, "cb_verite", None)
+        if camp is not None and cb is not None and cb.isChecked():
+            # repasser en vue filtrée retire la superposition : la recocher exigera de nouveau l'accès Arbitre
+            self.cb_verite.blockSignals(True)
+            self.cb_verite.setChecked(False)
+            self.cb_verite.blockSignals(False)
+            self.view.clear_verite_terrain()
         self.vue_camp = camp
         self.audio.camp_ecoute = camp or "blue"
+        self.audio.camp_vue = camp                     # sons et annonces : seulement ce que la vue a le droit de voir
         self.unite_sel = None
         self.view.set_overlay({})
         self.aide.effacer()
@@ -1220,6 +1438,10 @@ class MainWindow(QMainWindow):
             # Multi-postes : l'Arbitre ne fait pas avancer la partie seul (les commandants ne seraient
             # pas informés) ; il force la résolution WEGO du tour, diffusée à Bleu et Rouge.
             self.serveur.forcer_resolution()
+            if self.serveur.sur_tour_resolu is None:
+                # serveur non relié par `brancher_serveur` : relance explicite (sinon le rappel l'a déjà fait,
+                # AVANT la diffusion, et une seconde relance décalerait le chrono de la valeur transmise)
+                self._sur_tour_resolu_reseau()
             self._rafraichir()
             if self.partie.terminee():
                 self.bouton.setEnabled(False)
@@ -1227,6 +1449,11 @@ class MainWindow(QMainWindow):
             return
         if self.partie.phase == Phase.ORDRES and self.ia_rouge.isChecked():
             ia.planifier(self.partie, Camp.ROUGE)
+        if self.partie.phase == Phase.ORDRES:
+            # solo : les ordres de la phase sont validés — alertes du chrono annulées, accusé vocal (une fois par tour)
+            self.audio.chrono_annuler()
+            self.audio.annoncer("ordres_transmis", ("ordres_transmis", id(self.partie), self.partie.tour))
+        self.overlay_delai.masquer()                   # la demande de la phase précédente n'est plus d'actualité
         self.partie.phase_suivante()
         self.view.set_overlay({})
         if self.partie.phase == Phase.ORDRES:
@@ -1245,11 +1472,28 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage("Partie terminée : consultez le débriefing.", 10000)
             self.audio.annoncer("fin_mission")
 
+    def _montrer_analyse(self) -> None:
+        """Fait défiler le panneau « Aide à la décision » jusqu'à l'analyse affichée (options Alpha / Bravo ou
+        analyse pré-tir) : sinon elle reste sous le bloc « Objectif stratégique », hors de la vue."""
+        def defiler():
+            zone = self.dock_details.widget()
+            if isinstance(zone, QScrollArea):
+                self.aide.cadrer_dans(zone)          # fiches Alpha / Bravo et boutons entièrement visibles (U1)
+        QTimer.singleShot(0, defiler)
+
     def _choisir_unite(self, uid: str) -> None:
         if not self.partie:
             return
         self.unite_sel = uid
         u = self.partie.unites[uid]
+        if self._analyse_dep is not None and getattr(self, "_analyse_dep_unite", None) not in (None, uid):
+            # l'analyse affichée concerne une AUTRE unité : ses boutons « Sélectionner » modifieraient l'ordre de
+            # cette autre unité — on la referme (l'ordre déjà posé est conservé)
+            ancienne = self.partie.unites.get(self._analyse_dep_unite)
+            self._analyse_dep = None
+            nom_ancienne = ancienne.nom if ancienne else "l'unité précédente"
+            self.aide.effacer(f"Analyse de {nom_ancienne} refermée (son ordre "
+                              f"est conservé). Clic droit sur une destination pour analyser {u.nom}.")
         zone = self.partie.graphe.portee(u.hex_id, u.points_mouvement_effectifs, u.mobilite)
         self.view.set_overlay({h: QColor(57, 73, 171, 70) for h in zone})
         self.view.select(u.hex_id)
@@ -1281,6 +1525,7 @@ class MainWindow(QMainWindow):
             if cible is not None:
                 pred = evaluer_prediction_combat(u, cible, partie=p)
                 self.aide.afficher_attaque(pred, u.nom, cible.nom)
+                self._montrer_analyse()
                 self._debut_decision = (p.heure, time.monotonic())
                 self.statusBar().showMessage(
                     f"Analyse pré-tir : P(succès) {pred.probabilite_succes:.0f} % · R = {pred.rapport:.2f} · "
@@ -1305,13 +1550,16 @@ class MainWindow(QMainWindow):
             reco = analyse.option_recommandee
             p.donner_ordre(Ordre(u.id, "mouvement", hex_id, itineraire=list(reco.cellules) if reco else None))
             self.aide.afficher_deplacement(analyse, u.nom)
+            self._montrer_analyse()
             self._debut_decision = (p.heure, time.monotonic())
             self._dessiner_options(analyse, analyse.recommandee)
             a, b = analyse.alpha, analyse.bravo
             self.statusBar().showMessage(
-                f"Alpha : {a.nb_cellules} c · expo {a.exposition:.0f} · score {a.score:.0f}  |  "
-                f"Bravo : {b.nb_cellules} c · expo {b.exposition:.0f} · score {b.score:.0f}  →  "
-                f"recommandée : {analyse.recommandee or '—'} (budget {u.points_mouvement_effectifs:.0f} PM).", 10000)
+                f"Option Alpha : {a.nb_cellules} cellules, exposition {a.exposition:.0f}, score {a.score:.0f}  |  "
+                f"Option Bravo : {b.nb_cellules} cellules, exposition {b.exposition:.0f}, score {b.score:.0f}  →  "
+                + (f"recommandée : {(analyse.recommandee or '—').capitalize()} " if analyse.est_recommandation
+                   else "options équivalentes (aucun avantage significatif) ")
+                + f"(budget {u.points_mouvement_effectifs:.0f} PM) — comparaison dans « Aide à la décision ».", 10000)
         self._remplir_journal()
         self._maj_unite()
         self._maj_tableau_bord()
@@ -1357,27 +1605,239 @@ class MainWindow(QMainWindow):
         return cadre
 
     # ================================================================ temps (§ 8) et rejeu (§ 14)
+    # ================================================================ multi-postes
+    def brancher_serveur(self, serveur) -> None:
+        """Relie la fenêtre Arbitre au serveur multi-postes : Rouge est un commandant humain (IA et mode Auto
+        désactivés), le chrono de décision est relancé à chaque résolution et transmis aux postes joueurs."""
+        self.serveur = serveur
+        self.ia_rouge.setChecked(False)
+        self.ia_rouge.setEnabled(False)
+        self.b_auto.setChecked(False)
+        self.b_auto.setEnabled(False)
+        self._reseau_dirty = False
+        serveur.sur_tour_resolu = lambda p: self._sur_tour_resolu_reseau()
+        serveur.fournisseur_delai = self.delai_reseau
+
+    def delai_reseau(self) -> tuple[float | None, float | None]:
+        """(secondes restantes, délai total) du chrono de décision en cours, (None, None) s'il n'y en a pas."""
+        m = getattr(self, "minuteur", None)
+        if m is None or not m.actif or not self.partie or self.partie.phase != Phase.ORDRES:
+            return None, None
+        return m.restant(), m.delai_s
+
+    def camps_en_attente_de_decision(self) -> list[Camp]:
+        """Camps commandés par un humain qui n'ont pas encore transmis leurs ordres pour ce tour.
+        Multi-postes : Bleu et Rouge, moins ceux qui ont transmis ; solo : Bleu, et Rouge s'il n'est pas confié à
+        l'IA (en solo, la validation porte sur l'ensemble des ordres : aucun camp n'a « transmis » avant)."""
+        if self.serveur is not None:
+            transmis = self.serveur.camps_ayant_transmis()
+            return [c for c in (Camp.BLEU, Camp.ROUGE) if c not in transmis]
+        return [Camp.BLEU] + ([] if self.ia_rouge.isChecked() else [Camp.ROUGE])
+
+    def _sur_tour_resolu_reseau(self) -> None:
+        """Un tour vient d'être résolu (par les postes ou par l'Arbitre) : nouveau délai de décision.
+        Appelé dans le fil Qt (relais `executer`), AVANT la diffusion de l'état aux postes."""
+        p = self.partie
+        m = getattr(self, "minuteur", None)
+        if p is not None and m is not None:
+            if p.phase == Phase.ORDRES and not p.terminee():
+                m.demarrer()
+            else:
+                m.arreter()
+        self._reseau_dirty = True
+
     def _tic_delai(self) -> None:
         """Compte à rebours du délai de décision ; à l'expiration : alerte ou validation automatique."""
         from wargame.moteur.journal import TypeEvt as _T
         p = self.partie
         if not p or not getattr(self, "minuteur", None) or not self.minuteur.actif or p.phase != Phase.ORDRES:
             self._act_delai.setVisible(False)
+            self.audio.chrono_annuler()
             return
         r = self.minuteur.restant()
+        # alarme sonore : Arbitre en solo seulement (en réseau, il ne décide pas ; les postes ont la leur) ;
+        # ce minuteur EST l'autorité : recalage à chaque seconde, clé (partie, tour, phase, camp décideur)
+        self.audio.alarme_autorisee = self.serveur is None
+        self.audio.chrono((id(p), p.tour, p.phase.value, "solo"), r)
         self._act_delai.setVisible(True)
-        self.delai_lbl.setText(f"⏳ {self.minuteur.format(r)}")
+        expirees = self.demandes_expirees()
+        if expirees:                                   # indicateur persistant : décision non transmise, par camp
+            noms = ", ".join(NOMS_CAMP.get(d.camp, d.camp) for d in expirees)
+            self.delai_lbl.setText(f"⛔ {STATUT_VERROU} ({noms})")
+        else:
+            self.delai_lbl.setText(f"⏳ {self.minuteur.format(r)}")
         self.delai_lbl.setProperty("urgent", "true" if r <= 30 else "false")
         self.delai_lbl.style().unpolish(self.delai_lbl)
         self.delai_lbl.style().polish(self.delai_lbl)
         if self.minuteur.premiere_expiration():
-            p._log(_T.SYSTEME, None, f"Délai de décision dépassé ({self.params_temps.delai_decision_s:.0f} s) — "
-                   + ("ordres validés automatiquement" if self.params_temps.expiration == "validation_auto"
-                      else "alerte au décideur"), delai_depasse=True)
-            self.statusBar().showMessage("⏳ Délai de décision dépassé.", 8000)
+            self.audio.tic()                           # signal final AVANT l'annonce « délai dépassé » (pas de doublon)
+            suite = ("ordres validés automatiquement" if self.params_temps.expiration == "validation_auto"
+                     else "alerte au décideur")
+            # demandes de décision closes (source de vérité : registre du serveur en réseau, de cette fenêtre en solo) ;
+            # dépassement attribué au(x) seul(s) camp(s) qui n'avaient pas encore transmis leurs ordres
+            camps = self.camps_en_attente_de_decision()
+            cloture_auto = False
+            if self.serveur is not None:
+                # le serveur compte, journalise, prononce un forfait ou clôture la phase (double expiration)
+                demandes = self.serveur.signaler_expiration(camps, self.minuteur.delai_s, suite)
+                cloture_auto = self.serveur.phase_cloturee_auto
+            else:
+                demandes = self.delais.expirer(p.tour, p.phase.value, camps)
+                if demandes:
+                    res = self.delais.prononcer(p.tour, p.phase.value, [d.camp for d in demandes])
+                    journaliser_expirations(p, self.delais, demandes, self.minuteur.delai_s, suite)
+                    if res is not None:
+                        appliquer_resultat(p, res)
+            self._notifier_expirations(demandes, cloture_auto)
             self._remplir_journal()
-            if self.params_temps.expiration == "validation_auto":
+            if p.terminee():
+                self._fin_par_forfait()
+                return
+            if self.serveur is None and demandes and len(camps) == 2 \
+                    and self.delais.phase_doublement_expiree(p.tour, p.phase.value):
+                cloture_auto = True
+                self._phase()                          # solo : double expiration -> progression normale de la partie
+            elif self.params_temps.expiration == "validation_auto" and not cloture_auto:
                 self._phase()
+            elif demandes and self.serveur is None:
+                # solo : alerte au décideur sur sa zone de travail ; la console d'arbitrage reste accessible
+                self.overlay_delai.afficher(demandes[0].id)
+            if cloture_auto:
+                self._rafraichir()
+
+    def _reconnaitre_expiration_solo(self, _demande_id: str) -> None:
+        """Solo : le décideur a pris connaissance de l'alerte. Ce n'est PAS une décision (aucun ordre, aucune
+        validation) ; la reconnaissance est journalisée une seule fois par demande."""
+        p = self.partie
+        if p is not None:
+            for d in self.delais.toutes():
+                if d.tour == p.tour and d.phase == p.phase.value and \
+                        self.delais.reconnaitre(d.tour, d.phase, d.camp) == "nouvelle":
+                    p._log(TypeEvt.SYSTEME, Camp(d.camp), "Alerte de délai expiré reconnue par le décideur "
+                           "(aucune décision transmise)", reconnaissance_expiration=True, demande=d.id,
+                           expiree_a=d.expiree_a, reconnue_a=d.reconnue_a)
+            self._remplir_journal()
+        self.overlay_delai.masquer()
+
+    # ------------------------------------------------------------ notifications Arbitre (expirations, forfait)
+    def registre_delais(self):
+        return self.serveur.delais if self.serveur is not None else self.delais
+
+    def _notifier_expirations(self, demandes, cloture_auto: bool) -> None:
+        """Notification horodatée de l'Arbitre (barre d'état + journal ; avertissement non bloquant)."""
+        if not demandes:
+            return
+        reg = self.registre_delais()
+        noms = ", ".join(NOMS_CAMP.get(d.camp, d.camp) for d in demandes)
+        heure = (demandes[0].expiree_a or "")[11:19]
+        if reg.resultat is not None:
+            return                                         # l'écran final prend le relais
+        if cloture_auto:
+            texte = ("DOUBLE EXPIRATION DU DÉLAI\nLes deux camps n'ont transmis aucune décision dans le délai "
+                     "imparti.\nLa phase de décision est automatiquement clôturée. Aucun ordre n'a été enregistré "
+                     "pour les deux camps.")
+            self._notification_arbitre("DOUBLE EXPIRATION DU DÉLAI", f"[{heure}] {texte}")
+            return
+        avert = [d for d in demandes if reg.compteur(d.camp) == 2]
+        for d in avert:
+            nom = NOMS_CAMP.get(d.camp, d.camp).upper()
+            self._notification_arbitre(
+                "AVERTISSEMENT — DEUXIÈME EXPIRATION",
+                f"[{heure}] AVERTISSEMENT — DEUXIÈME EXPIRATION\nLe camp {nom} a déjà laissé expirer deux délais de "
+                "décision pendant cette partie. Une nouvelle expiration entraînera un forfait.")
+        cpt = reg.compteurs()
+        self.statusBar().showMessage(
+            f"⏳ [{heure}] Délai de décision expiré ({noms}) : décision non transmise — expirations Bleu "
+            f"{cpt['blue']}/3 · Rouge {cpt['red']}/3 — l'Arbitre peut forcer la résolution du tour.", 15000)
+
+    def _notification_arbitre(self, titre: str, texte: str) -> None:
+        """Notification prioritaire NON bloquante (la console d'arbitrage reste utilisable)."""
+        self.statusBar().showMessage(texte.replace("\n", " "), 20000)
+        boite = QMessageBox(QMessageBox.Warning, titre, texte, QMessageBox.Ok, self)
+        boite.setModal(False)
+        boite.setAttribute(Qt.WA_DeleteOnClose)
+        boite.show()
+        self.notifications_arbitre.append((titre, texte))
+
+    def _fin_par_forfait(self) -> None:
+        """Fin de partie par forfait : résultat affiché à l'Arbitre (zone de travail), commandes figées, débriefing."""
+        p = self.partie
+        reg = self.registre_delais()
+        self.minuteur.arreter()
+        self.audio.chrono_annuler()
+        self.overlay_delai.masquer()
+        self.bouton.setEnabled(False)
+        self.b_auto.setChecked(False)
+        self._rafraichir()
+        self.onglets_suivi.setCurrentWidget(self.onglet_debrief)
+        if reg.resultat is not None:
+            self.ecran_resultat.afficher_resultat(self.resultat_pour_arbitre())
+            self.statusBar().showMessage(f"■ {reg.resultat.motif}", 0)
+        self.audio.annoncer("fin_mission", ("fin_mission", id(p)))
+
+    def resultat_pour_arbitre(self) -> dict | None:
+        reg = self.registre_delais()
+        if reg.resultat is None:
+            return None
+        from wargame.ui.resultats_combat import bilan_vue
+        res = reg.resultat.pour_le_camp(None)
+        res["bilan"] = bilan_vue(self.partie, None, reg.compteurs())   # Arbitre : vérité terrain
+        return res
+
+    def _voir_resultats_arbitre(self) -> None:
+        res = self.resultat_pour_arbitre()
+        if res is None:
+            return
+        from wargame.ui.resultats_combat import DialogueResultats
+        self._dlg_resultats = DialogueResultats(res, self)
+        self._dlg_resultats.show()
+        self._dlg_resultats.raise_()
+
+    def _reconnaitre_resultat_arbitre(self, _rid: str) -> None:
+        reg = self.registre_delais()
+        if reg.resultat is not None and self.serveur is None:
+            # solo : le décideur (camp humain) consulte le résultat
+            for c in [x for x in ("blue", "red") if x not in reg.resultat.reconnu_a][:1]:
+                if reg.reconnaitre_resultat(c) == "nouvelle":
+                    self.partie._log(TypeEvt.SYSTEME, Camp(c), "Résultat final consulté par le décideur",
+                                     reconnaissance_resultat=True, resultat=reg.resultat.id,
+                                     reconnu_a=reg.resultat.reconnu_a.get(c))
+            self._remplir_journal()
+        self.ecran_resultat.masquer()
+
+    def _ouvrir_registre_delais(self) -> None:
+        """Arbitre : registre complet des demandes de décision (compteurs, heures, transmission, reconnaissance)."""
+        from PySide6.QtWidgets import QDialog
+        reg = self.registre_delais()
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Registre des délais de décision")
+        lay = QVBoxLayout(dlg)
+        cpt = reg.compteurs()
+        entete = QLabel(f"Expirations — Bleu : {cpt['blue']}/3 · Rouge : {cpt['red']}/3"
+                        + (f"\nFin de partie : {reg.resultat.motif} ({reg.resultat.prononce_a})" if reg.resultat else ""))
+        lay.addWidget(entete)
+        cols = ["Tour", "Phase", "Camp", "Ouverte", "Transmise", "Expirée", "Motif", "Alerte reconnue"]
+        tab = QTableWidget(0, len(cols), dlg)
+        tab.setHorizontalHeaderLabels(cols)
+        for d in sorted(reg.toutes(), key=lambda x: (x.tour, x.phase, x.camp)):
+            r = tab.rowCount()
+            tab.insertRow(r)
+            for c, v in enumerate([d.tour, d.phase, NOMS_CAMP.get(d.camp, d.camp), d.ouverte_a, d.transmise_a or "—",
+                                   d.expiree_a or "—", d.transmission_a_expiration or "—", d.reconnue_a or "—"]):
+                tab.setItem(r, c, QTableWidgetItem(str(v)))
+        tab.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        lay.addWidget(tab)
+        dlg.resize(1000, 420)
+        dlg.show()
+        self._dlg_registre = dlg
+
+    def demandes_expirees(self) -> list:
+        """Demandes de la phase en cours dont le délai a expiré (vue Arbitre complète)."""
+        p = self.partie
+        if not p:
+            return []
+        registre = self.serveur.delais if self.serveur is not None else self.delais
+        return [d for d in registre.toutes() if d.tour == p.tour and d.phase == p.phase.value and d.expiree]
 
     def _basculer_auto(self, actif: bool) -> None:
         self.b_auto.setText("⏸ Pause" if actif else "▶ Auto")
@@ -1433,6 +1893,11 @@ class MainWindow(QMainWindow):
         return False
 
     # ================================================================ espaces de travail C4ISR
+    def _onglet_bas(self, nom: str) -> QWidget:
+        """Onglet du panneau inférieur par son rôle (indépendant de l'ordre des onglets)."""
+        return {"tableau": self.onglets_suivi.widget(0), "journal": self.onglets_suivi.widget(1),
+                "rejeu": self.curseur.parentWidget(), "debriefing": self.onglet_debrief}[nom]
+
     def naviguer(self, cle: str) -> None:
         """Change d'espace de travail : réorganise la carte, les panneaux et le panneau inférieur."""
         self.espace = cle
@@ -1460,18 +1925,21 @@ class MainWindow(QMainWindow):
                          ("couches", self.sec_couches), ("aide", self.sec_aide), ("unite", self.sec_unite),
                          ("cellule", self.sec_cellule), ("liste", self.sec_liste_unites)):
             sec.basculer(nom in ouvertes)
-        for d in (self.dock_carte, self.dock_details):
-            d.show()
-        if cle == "simulation":
-            self.onglets_suivi.setCurrentWidget(self.curseur.parentWidget())
+        self.dock_carte.show()
+        # pages plein écran (Analyse, Rapports) : le panneau « Aide à la décision », sans objet ici, laisse la
+        # largeur au contenu (tableaux, chronologie) ; il revient sur les pages cartographiques
+        self.dock_details.setVisible(cle not in ("analyse", "rapports"))
+        # Navigation secondaire : UNE source de vérité (ONGLET_BAS_PAR_ESPACE). L'onglet du panneau inférieur est
+        # toujours celui associé à la page principale ; il est sélectionné AVANT de réduire le panneau, sinon
+        # l'onglet laissé par la page précédente (ex. Rejeu) resterait surligné sous « Rapports ».
+        onglet, hauteur = ONGLET_BAS_PAR_ESPACE[cle]
+        self.panneau_bas.selectionner(self._onglet_bas(onglet), rouvrir=(hauteur != "reduit"))
+        if hauteur == "agrandi":
             self.panneau_bas.agrandir()
-        elif cle in ("situation", "decision"):
-            self.onglets_suivi.setCurrentIndex(0)
+        elif hauteur == "normal":
             if self.panneau_bas.etat != "normal" or self.dock_suivi.isHidden():
                 self.panneau_bas.restaurer()
-        elif cle == "planification":
-            self.onglets_suivi.setCurrentIndex(1)
-        elif cle in ("analyse", "rapports"):
+        else:
             self.panneau_bas.reduire()
         if cle == "decision":
             self.dock_details.raise_()
@@ -1497,7 +1965,9 @@ class MainWindow(QMainWindow):
         lk.setContentsMargins(0, 0, 0, 0)
         lk.setVerticalSpacing(4)
         self.anneau_objectifs = tbd.AnneauKPI()
-        lib = QLabel("Contrôle des\nobjectifs", objectName="kpi_libelle")
+        lib = QLabel("Contrôle instantané\ndes objectifs", objectName="kpi_libelle")
+        lib.setToolTip("Part de la valeur des objectifs occupée par une unité amie AU TOUR COURANT (présence "
+                       "momentanée). Ce n'est pas l'évaluation d'un objectif de fin d'exercice.")
         lk.addWidget(lib, 0, 0)
         lk.addWidget(self.anneau_objectifs, 0, 1, Qt.AlignRight)
         self.kpi_pertes = tbd.CarteKPI("Pertes", "✚")
@@ -1527,6 +1997,7 @@ class MainWindow(QMainWindow):
 
     def _construire_page_rapports(self) -> QWidget:
         page = PageRapports(self._exporter_journal, self._exporter_json, self)
+        page.evenementChoisi.connect(self._rejouer_evenement)
         self.rapport_meta = page.meta
         self.b_ouvrir_rex = page.b_ouvrir_rex
         self.chrono_rapport = page.chrono
@@ -1547,7 +2018,9 @@ class MainWindow(QMainWindow):
         ami = self._camp_ami()
         adv = "red" if ami == "blue" else "blue"
         etat = ("Terminée" if p.terminee() else "En cours")
-        self.statut_sim.setText(f"● {etat} · Tour {min(p.tour, p.tour_max)}/{p.tour_max}")
+        tour_txt = f"Tour {min(p.tour, p.tour_max)}/{p.tour_max}"
+        self.statut_sim.setText(tour_txt if getattr(self, "_statut_compact", False) else f"● {etat} · {tour_txt}")
+        self.statut_sim.setToolTip(f"Partie {etat.lower()} · {tour_txt}")
         self.statut_sim.setProperty("termine", "true" if p.terminee() else "false")
         self.statut_sim.style().unpolish(self.statut_sim)
         self.statut_sim.style().polish(self.statut_sim)
@@ -1573,9 +2046,9 @@ class MainWindow(QMainWindow):
         self.kpi_cda.definir(f"{cda_ami:.0f}", "CDA(t) /100",
                              style.ROUGE_HOSTILE if cda_ami >= 66 else (style.OR_TACTIQUE if cda_ami >= 40 else style.VERT_RADAR))
         self.mini_journal.clear()
-        evts = [e for e in p.journal.evenements if self.vue_camp is None or e.camp in (None, self.vue_camp)][-12:]
+        evts = [e for e in p.journal.evenements if visible_par(e, self.vue_camp)][-12:]
         for e in evts:
-            brut, riche = ligne_journal(e)
+            brut, riche = ligne_journal(e, self.vue_camp, self.partie.tour_max)
             it = QListWidgetItem(brut)
             it.setData(DelegueHtml.ROLE_HTML, riche)
             self.mini_journal.addItem(it)
@@ -1686,7 +2159,7 @@ class MainWindow(QMainWindow):
             self.page_rapports._maj_objectifs_pedagogiques(self.partie, self.vue_camp)
 
     def _exporter_json(self) -> None:
-        if not self.partie:
+        if not self.partie or not self._acces_donnees_reelles("exporter_journal_json", "Export du journal brut"):
             return
         f, _ = QFileDialog.getSaveFileName(self, "Exporter le journal brut", str(OUTPUT_DIR / "journal_partie.json"),
                                            "JSON (*.json)")
@@ -1724,13 +2197,20 @@ class MainWindow(QMainWindow):
         if cle.startswith("deplacement") and self._analyse_dep is not None:
             code = cle.split(":", 1)[1]
             a = self._analyse_dep
+            # « recommandee » : vrai seulement pour une recommandation RÉELLE du SIAD (statut recommandée, départagée
+            # ou unique) ; une option par défaut entre options équivalentes n'est pas tracée comme recommandée.
+            # « par_defaut » et « selectionnee » distinguent l'option retenue par défaut et le choix du décideur.
             options = [{"code": k, "libelle": op.libelle.split(" — ")[0], "score": op.score,
-                        "exposition": op.exposition, "cout_pm": op.cout_pm, "recommandee": k == a.recommandee}
+                        "exposition": op.exposition, "cout_pm": op.cout_pm,
+                        "recommandee": k == a.recommandee and a.est_recommandation,
+                        "par_defaut": k == a.recommandee and not a.est_recommandation,
+                        "selectionnee": k == code}
                        for k, op in a.options.items() if op.trouve]
             libelle = a.options[code].libelle if code in a.options else code
             p.journaliser_decision(u.camp, f"{u.nom} — {libelle} vers {self._analyse_dep_cible}",
                                    type_ordre="mouvement", cible=self._analyse_dep_cible, option=code,
-                                   choix=libelle.split(" — ")[0], options=options, **commun)
+                                   choix=libelle.split(" — ")[0], options=options, statut_siad=a.statut,
+                                   ecart_score=a.ecart_score, critere_decisif=a.critere_decisif, **commun)
         elif cle == "attaque" and o is not None and o.type == "attaque":
             pred = self.aide.prediction
             options = [{"code": "engager", "libelle": "Engager la cible",
@@ -1775,20 +2255,31 @@ class MainWindow(QMainWindow):
         """Pose un ordre de tir en respectant les ROE : refus en ROE 1, demande de confirmation au
         Commandement de Région Militaire en cas d'alerte ROE 2. Renvoie True si l'ordre est posé."""
         p = self.partie
+        u = p.unites.get(ordre.unite_id)
+        if u is not None and ordre.cible_hex is not None and not p.contact_sur(u.camp, ordre.cible_hex):
+            # Refus expliqué AVANT toute demande au Commandement : un tir exige une piste du camp sur la cellule.
+            if self.vue_camp is None:
+                texte = ("Tir impossible : cible non détectée par ce camp (vue Arbitre) — passez en vue du camp "
+                         "et visez une piste")
+            else:
+                texte = "aucun contact identifié par vos capteurs sur cette cellule : tir impossible"
+            self.statusBar().showMessage(f"⛔ {texte}", 12000)
+            return False
         try:
             p.donner_ordre(ordre)
             return True
         except ViolationROE as exc:
             ev = exc.evaluation
+            texte = ev.message if self.vue_camp is None else (ev.message_joueur or ev.message)
             if not ev.requiert_autorisation:
-                self.statusBar().showMessage(f"⛔ {ev.message}", 10000)
+                self.statusBar().showMessage(f"⛔ {texte}", 10000)
                 self._remplir_journal()
                 self._maj_tableau_bord()
                 return False
             self.audio.annoncer("roe_alerte")
             reponse = QMessageBox.question(
                 self, "Confirmation — Commandement de Région Militaire",
-                f"{ev.message}\n\nLe Commandement de Région Militaire confirme-t-il l'engagement ?",
+                f"{texte}\n\nLe Commandement de Région Militaire confirme-t-il l'engagement ?",
                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
             if reponse != QMessageBox.Yes:
                 self.statusBar().showMessage("Tir suspendu : confirmation du Commandement non obtenue.", 8000)
@@ -1796,21 +2287,26 @@ class MainWindow(QMainWindow):
                 self._maj_tableau_bord()
                 return False
             ordre.autorisation_commandement = True
-            p.donner_ordre(ordre)
+            try:
+                p.donner_ordre(ordre)
+            except RuntimeError as exc:                # ex. aucun contact sur la cellule : refus neutre
+                self.statusBar().showMessage(f"⛔ {exc}", 10000)
+                return False
             self.statusBar().showMessage("Tir autorisé par le Commandement de Région Militaire.", 8000)
             return True
+        except RuntimeError as exc:                    # après ViolationROE (sous-classe) : refus hors ROE
+            self.statusBar().showMessage(f"⛔ {exc}", 10000)
+            return False
 
     # ================================================================ aide à la décision
     def _carte_menace_percue(self, camp_ami: Camp) -> dict[int, float]:
         """Carte de menace adverse : réelle en vue Arbitre, reconstruite depuis les seuls contacts
         (positions estimées) en vue filtrée — l'aide à la décision respecte le brouillard de guerre."""
         p = self.partie
-        ennemis = [v for v in p.unites.values() if v.camp != camp_ami and v.stats.get("Santé", 100) > 0]
         if self.vue_camp is not None:
-            contacts = p.percu[camp_ami].contacts
-            ennemis = [SimpleNamespace(camp=v.camp, type=v.type, hex_id=contacts[v.id].hex_estime,
-                                       portee_tir=v.portee_tir, stats=v.stats)
-                       for v in ennemis if v.id in contacts]
+            # même calcul que les postes réseau, à perception identique (wargame.moteur.menace)
+            return carte_menace_estimee(pistes_du_camp(p, camp_ami), p.graphe)
+        ennemis = [v for v in p.unites.values() if v.camp != camp_ami and v.stats.get("Santé", 100) > 0]
         return calculer_carte_menace(ennemis, p.graphe)
 
     def _dessiner_options(self, analyse, active: str | None) -> None:
@@ -1883,15 +2379,40 @@ class MainWindow(QMainWindow):
             self.lbl_combat_pct.setText(f"{pb:.0f}% — {pr:.0f}%")
             return
         ami = Camp(self.vue_camp)
-        contacts = p.percu[ami].contacts
         f_ami = sum(combat.vpc_unite(u) for u in p.vivantes(ami))
-        f_adv = sum(combat.vpc_unite(u) for u in p.vivantes() if u.camp != ami and u.id in contacts)
+        # force adverse : pistes seules, potentiel nominal du type perçu (jamais la santé ni la survie réelles)
+        f_adv = force_estimee(pistes_du_camp(p, ami))
         b, r = (f_ami, f_adv) if ami == Camp.BLEU else (f_adv, f_ami)
         self.jauge_force.definir(b, r, estime=True)
         tot = (b + r) or 1.0
         self.lbl_combat_pct.setText(f"Est. {100 * b / tot:.0f} % — {100 * r / tot:.0f} %")
 
     # ================================================================ rejeu
+    def _rejouer_evenement(self, indice_evt: int) -> None:
+        """Chronologie → rejeu : ouvre l'instantané qui suit immédiatement l'événement (premier instantané dont le
+        journal contient cet événement). Réutilise le rejeu existant, sans nouveau mécanisme."""
+        p = self.partie
+        if not p or not p.historique:
+            return
+        k = next((i for i, h in enumerate(p.historique) if h.get("n_evt", 0) > indice_evt), len(p.historique) - 1)
+        self.naviguer("simulation")
+        self.curseur.setValue(k)
+        self._rejouer(k)
+        e = p.journal.evenements[indice_evt]
+        self.statusBar().showMessage(f"Rejeu : état de la carte après « {e.message[:70]} » (instantané {k + 1}/"
+                                     f"{len(p.historique)}).", 8000)
+
+    def _basculer_verite(self, coche: bool) -> None:
+        """Superposition de la vérité terrain au rejeu : en vue filtrée, soumise au même contrôle que la vue
+        Arbitre ; refusée, la case est décochée et rien n'est affiché."""
+        if coche and not self._acces_donnees_reelles("superposer_verite_terrain", "Superposition de la vérité terrain"):
+            self.cb_verite.blockSignals(True)
+            self.cb_verite.setChecked(False)
+            self.cb_verite.blockSignals(False)
+            self.view.clear_verite_terrain()
+            return
+        self._rejouer(self.curseur.value())
+
     def _rejouer(self, k: int) -> None:
         p = self.partie
         if not p or k >= len(p.historique):
@@ -1937,7 +2458,7 @@ class MainWindow(QMainWindow):
 
     def _exporter_journal(self) -> None:
         """Exporte le rapport REX (HTML autonome et imprimable) ou le journal brut (JSON), selon le filtre."""
-        if not self.partie:
+        if not self.partie or not self._acces_donnees_reelles("exporter_rex", "Export du rapport REX / journal"):
             return
         f, filtre = QFileDialog.getSaveFileName(
             self, "Exporter le journal", str(OUTPUT_DIR / "rapport_rex.html"),

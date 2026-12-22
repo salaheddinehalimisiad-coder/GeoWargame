@@ -7,9 +7,13 @@ Wargame géospatial d'aide à la décision (PFE EMP / CNEST — option SIAD).
 | Fichier | Usage |
 |---|---|
 | `lancer_solo.bat` | Un poste : arbitre + camp Bleu (ANP), Force hostile pilotée par l'IA |
-| `lancer_arbitre.bat` | Poste arbitre (serveur) ; l'adresse IP à communiquer s'affiche dans la barre de titre |
-| `lancer_bleu.bat` / `lancer_rouge.bat` | Postes des commandants ; saisir l'adresse IP de l'arbitre |
+| `lancer_al_qarar.bat` | Page de connexion : compte `arbitre` (salle de préparation multi-postes) ou compte joueur — voir [GUIDE_RESEAU_3_PC.md](GUIDE_RESEAU_3_PC.md) |
+| `lancer_arbitre.bat` | Poste arbitre en mode historique : postes Bleu/Rouge **sur le même PC uniquement** |
+| `lancer_bleu.bat` / `lancer_rouge.bat` | Postes du mode historique, **sur le poste Arbitre uniquement** (127.0.0.1) |
 | `launch_all_local.bat` | Arbitre, Bleu et Rouge sur le même PC (démonstration réseau) |
+
+`python main.py --scenario fichier.json` ouvre directement ce scénario en mode solo ; sans argument, la page
+de connexion s'ouvre.
 
 Scénario par défaut : `scenarios/bouclier_anp2025.json` (secteur de Maghnia, 2e Région militaire).
 

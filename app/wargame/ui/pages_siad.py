@@ -1,7 +1,7 @@
 """Pages centrales « Analyse » et « Rapports & REX » extraites de MainWindow."""
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import Qt, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices
 from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QListWidget,
                                QListWidgetItem, QPushButton, QScrollArea, QTableWidget, QTableWidgetItem,
@@ -9,13 +9,25 @@ from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QHeaderView, QL
 
 from wargame.moteur import synthese
 from wargame.moteur.bilan import COMPOSANTES_CDA, indicateurs
-from wargame.moteur.journal import TypeEvt
+from wargame.moteur.journal import TypeEvt, visible_par
 from wargame.moteur.partie import Partie, Phase
 from wargame.moteur.pedagogie import analyser_ecarts, taux_atteinte
 from wargame.moteur.roe import LIBELLES_ROE
 from wargame.ui import style
 from wargame.ui import tableau_bord as tbd
 from wargame.ui.panneau_bas import DelegueHtml, ligne_journal
+
+def valeur_indicateur_vue(p, ind: dict, cle: str, camp: str, vue_camp: str | None) -> str:
+    """Valeur d'un indicateur de bilan telle que la vue a le droit de la connaître.
+    Vue Arbitre (None) ou camp de la vue : valeur réelle. Camp ADVERSE en vue filtrée : jamais la vérité terrain —
+    seules les pertes constatées (annoncées au journal du camp, évaluation des dommages) sont connues ; le reste est
+    « Non connu ». `indicateurs(p)` est calculé sur la vérité terrain : ce filtre est donc indispensable."""
+    if vue_camp is None or camp == vue_camp:
+        return str(ind[camp][cle])
+    if cle == "unites_detruites":
+        return f"{synthese.pertes(p, camp, vue_camp)} (constatées)"
+    return "Non connu"
+
 
 INDICATEURS = [
     ("unites_initiales", "Unités engagées"),
@@ -33,6 +45,66 @@ INDICATEURS = [
     ("observation_pct", "Capacité d'observation (% zone)"),
     ("mobilite_pct", "Mobilité relative (%)"),
 ]
+
+
+# Traçabilité de chaque indicateur de bilan (`bilan.indicateurs`) : définition, période, source.
+DEFINITIONS_INDICATEURS = {
+    "unites_initiales": ("Unités du camp au début de la partie.", "constant", "ordre de bataille du scénario"),
+    "unites_detruites": ("Unités du camp dont la santé est tombée à 0.", "cumul", "état des unités"),
+    "sante_moyenne": ("Santé moyenne des unités du camp (%), détruites comprises.", "instantané", "état des unités"),
+    "disponibilite_pct": ("Part des unités encore actives (%).", "instantané", "état des unités"),
+    "cellules_parcourues": ("Cellules franchies par les unités du camp.", "cumul", "journal des mouvements"),
+    "mobilite_pct": ("Mobilité relative des unités actives (%).", "instantané", "sous-systèmes de mobilité"),
+    "detections": ("Détections réalisées par les capteurs du camp.", "cumul", "journal des détections"),
+    "observation_pct": ("Part de la zone couverte par les capteurs du camp (%).", "instantané", "état perçu du camp"),
+    "engagements": ("Tirs et engagements initiés par le camp.", "cumul", "journal des engagements"),
+    "objectifs_tenus": ("Valeur des objectifs occupés par une unité du camp AU TOUR COURANT (présence "
+                        "momentanée, pas l'évaluation d'un objectif de fin d'exercice).", "instantané",
+                        "positions des unités"),
+    "ordres": ("Ordres posés par le camp depuis le début de la partie.", "cumul", "journal des ordres"),
+    "ordres_par_tour": ("Ordres posés rapportés au nombre de tours joués.", "moyenne", "journal des ordres"),
+    "cda": ("Charge Décisionnelle Abstraite moyenne (0–100), indicateur de simulation non clinique.", "moyenne",
+            "historique des tours (CdC § 9.1)"),
+    "cda_max": ("Valeur maximale de la CDA atteinte pendant la session.", "maximum", "historique des tours"),
+}
+# Débriefing structuré (mission, opérations, décisions) ; chaque clé appartient à une seule section
+SECTIONS_DEBRIEF = [
+    ("Mission et objectifs", ["objectifs_tenus"]),
+    ("Bilan opérationnel", ["unites_initiales", "unites_detruites", "sante_moyenne", "disponibilite_pct",
+                            "cellules_parcourues", "mobilite_pct", "detections", "observation_pct", "engagements"]),
+    ("Bilan décisionnel", ["ordres", "ordres_par_tour", "cda", "cda_max"]),
+]
+
+
+def construire_debrief(table: QTableWidget) -> dict[str, int]:
+    """Lignes du débriefing : un intitulé de section puis ses indicateurs (libellé, période, définition et source en
+    info-bulle). Renvoie la ligne de chaque indicateur."""
+    libelles = dict(INDICATEURS)
+    n = sum(1 + len(cles) for _t, cles in SECTIONS_DEBRIEF)
+    table.setRowCount(n)
+    lignes, r = {}, 0
+    for titre, cles in SECTIONS_DEBRIEF:
+        it = QTableWidgetItem(titre.upper())
+        it.setForeground(QColor(style.CYAN))
+        f = it.font()
+        f.setBold(True)
+        it.setFont(f)
+        it.setFlags(Qt.ItemIsEnabled)
+        table.setItem(r, 0, it)
+        table.setSpan(r, 0, 1, table.columnCount())
+        r += 1
+        for cle in cles:
+            definition, periode, source = DEFINITIONS_INDICATEURS[cle]
+            lib = QTableWidgetItem(libelles[cle])
+            lib.setToolTip(f"{definition}\nPériode : {periode} · Source : {source}")
+            table.setItem(r, 0, lib)
+            per = QTableWidgetItem(periode)
+            per.setForeground(QColor(style.MUTED))
+            per.setToolTip(f"Source : {source}")
+            table.setItem(r, 3, per)
+            lignes[cle] = r
+            r += 1
+    return lignes
 
 
 def creer_table_lecture(rows: int, cols: list[str]) -> QTableWidget:
@@ -107,7 +179,7 @@ class PageAnalyse(QScrollArea):
                                        for c, pts in synthese.serie_potentiel(p, vue_camp).items()])
         for i, (k, _) in enumerate(INDICATEURS):
             for j, c in enumerate(("blue", "red"), start=1):
-                txt = str(ind[c][k]) if (vue_camp is None or c == vue_camp) else "—"
+                txt = valeur_indicateur_vue(p, ind, k, c, vue_camp)
                 self.table.setItem(i, j, QTableWidgetItem(txt))
         a = ind[camp_ami]
         tours = max(0, p.tour - 1 if p.phase == Phase.ORDRES else p.tour)
@@ -116,8 +188,25 @@ class PageAnalyse(QScrollArea):
             self.kpi[k].definir(str(v))
 
 
+# Chronologie : pictogramme et libellé par nature d'événement (le détail technique reste en info-bulle)
+NATURES_CHRONO = {
+    TypeEvt.DECISION: ("✔", "Décision"), TypeEvt.ENGAGEMENT: ("⚔", "Engagement"), TypeEvt.PERTE: ("✖", "Perte"),
+    TypeEvt.EVENEMENT: ("◆", "Événement"), TypeEvt.SYSTEME: ("⚑", "Commandement"),
+}
+
+
+def nature_chrono(e) -> tuple[str, str]:
+    if "ROE" in e.message or "Commandement" in e.message:
+        return "⚠", "ROE / autorisation"
+    if "Objectif" in e.message or "objectif" in e.message:
+        return "◎", "Objectif"
+    return NATURES_CHRONO.get(e.type, ("•", e.type.value.capitalize()))
+
+
 class PageRapports(QScrollArea):
     """Page centrale de rapports : REX HTML, export JSON, chronologie des décisions et objectifs pédagogiques."""
+    # indice (dans le journal) d'un événement de la chronologie : la fenêtre ouvre le rejeu à l'état correspondant
+    evenementChoisi = Signal(int)
 
     def __init__(self, on_exporter_html, on_exporter_json, parent=None):
         super().__init__(parent)
@@ -149,8 +238,18 @@ class PageRapports(QScrollArea):
         g.addWidget(tbd.Carte("Rapport de retour d'expérience (REX)", actions), 0, 0)
 
         self.chrono = QListWidget(objectName="console")
-        self.chrono.setItemDelegate(DelegueHtml(self.chrono))
-        g.addWidget(tbd.Carte("Chronologie des décisions clés", self.chrono), 0, 1, 2, 1)
+        self.chrono.setItemDelegate(DelegueHtml(self.chrono, retour_ligne=True))
+        self.chrono.setWordWrap(True)
+        self.chrono.setResizeMode(QListWidget.Adjust)            # hauteurs recalculées quand la largeur change
+        self.chrono.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.chrono.setToolTip("Double-clic : revoir la carte à cet instant (rejeu)")
+        self.chrono.itemDoubleClicked.connect(
+            lambda it: self.evenementChoisi.emit(int(it.data(Qt.UserRole))) if it.data(Qt.UserRole) is not None
+            else None)
+        carte_chrono = tbd.Carte("Chronologie des décisions clés", self.chrono)
+        aide = QLabel("double-clic : rejeu à cet instant", objectName="sous_titre")
+        carte_chrono.ajouter_entete(aide)
+        g.addWidget(carte_chrono, 0, 1, 2, 1)
 
         self.synthese = QLabel("", objectName="sous_titre")
         self.synthese.setWordWrap(True)
@@ -171,20 +270,40 @@ class PageRapports(QScrollArea):
         vainqueur = p.objectif_rempli()
         issue = (f"Victoire {synthese.NOMS_CAMP.get(vainqueur, vainqueur)} (tenue d'objectif)" if vainqueur
                  else "Partie terminée" if p.terminee() else "Partie en cours")
+        res = getattr(p, "resultat_final", None)
+        if res is not None:
+            issue = ("DOUBLE FORFAIT — AUCUN VAINQUEUR" if res.type == "double_forfait"
+                     else f"Victoire {synthese.NOMS_CAMP.get(res.vainqueur, res.vainqueur)} par forfait")
         self.meta.setText(
             f"<b>Scénario</b> : {nom_scenario}<br><b>Tour</b> : {min(p.tour, p.tour_max)}/{p.tour_max}"
             f" · {p.heure}<br><b>Posture</b> : {LIBELLES_ROE[p.posture_roe]}<br><b>Issue</b> : {issue}<br>"
             f"<b>Événements journalisés</b> : {len(p.journal.evenements)}")
         self.chrono.clear()
-        for e in p.journal.evenements:
-            if vue_camp is not None and e.camp not in (None, vue_camp):
+        from html import escape
+        from wargame.moteur.journal import etiquette_tour, texte_pour
+        from wargame.ui.panneau_bas import couleur_evenement
+        # décisions clés : décisions validées, engagements, pertes, ROE / autorisations, objectifs et événements du
+        # scénario. Les ordres élémentaires (mouvements) restent consultables dans l'onglet Journal.
+        for i, e in enumerate(p.journal.evenements):
+            if not visible_par(e, vue_camp):
                 continue
-            if e.type in (TypeEvt.ORDRE, TypeEvt.DECISION, TypeEvt.ENGAGEMENT, TypeEvt.PERTE) \
-                    or "ROE" in e.message or "Objectif" in e.message:
-                brut, riche = ligne_journal(e)
-                it = QListWidgetItem(brut)
-                it.setData(DelegueHtml.ROLE_HTML, riche)
-                self.chrono.addItem(it)
+            if not (e.type in (TypeEvt.DECISION, TypeEvt.ENGAGEMENT, TypeEvt.PERTE, TypeEvt.EVENEMENT)
+                    or "ROE" in e.message or "Objectif" in e.message):
+                continue
+            icone, nature = nature_chrono(e)
+            quand = "fin d'exercice" if etiquette_tour(e, p.tour_max) == "FIN" else \
+                f"T{e.tour:02d} · {synthese.heure_tour(p, e.tour)}"
+            message = texte_pour(e, vue_camp, p.tour_max)
+            brut, _riche = ligne_journal(e, vue_camp, p.tour_max)
+            it = QListWidgetItem(f"{quand} — {nature} : {message}")
+            it.setData(DelegueHtml.ROLE_HTML,
+                       f"<span style='color:{style.DIM}'>{escape(quand)}</span>&nbsp;&nbsp;"
+                       f"<span style='color:{couleur_evenement(e)}'>{icone} <b>{escape(nature)}</b></span>"
+                       f"&nbsp;— {escape(message)}")
+            it.setToolTip(f"Détail technique : {brut} (type {e.type.value}, phase {e.phase})\n"
+                          "Double-clic : revoir la carte à cet instant")
+            it.setData(Qt.UserRole, i)
+            self.chrono.addItem(it)
         self._maj_objectifs_pedagogiques(p, vue_camp)
         ind = indicateurs(p)
         a = ind[camp_ami]
@@ -192,7 +311,8 @@ class PageRapports(QScrollArea):
             f"{synthese.NOMS_CAMP[camp_ami]} : {a['unites_detruites']}/{a['unites_initiales']} unités perdues, "
             f"santé moyenne {a['sante_moyenne']} %, {a['ordres']} ordres ({a['ordres_par_tour']} / tour), "
             f"CDA moyenne {a['cda']} (pic {a['cda_max']}).<br>"
-            f"Contrôle des objectifs : {synthese.controle_objectifs(p, camp_ami):.0f} % de la valeur.")
+            f"Contrôle instantané des objectifs (tour courant) : {synthese.controle_objectifs(p, camp_ami):.0f} % "
+            f"de la valeur.")
 
     def _maj_objectifs_pedagogiques(self, p: Partie, vue_camp: str | None) -> None:
         objs = [o for o in getattr(p, "objectifs_pedagogiques", [])
@@ -200,15 +320,41 @@ class PageRapports(QScrollArea):
         res = analyser_ecarts(p, objs)
         self.table_peda.setRowCount(len(res))
         for i, r in enumerate(res):
-            it = QTableWidgetItem(("✔ " if r["atteint"] else "✘ ") + r["intitule"])
-            it.setForeground(QColor(style.VERT_RADAR if r["atteint"] else style.ROUGE_HOSTILE))
-            it.setToolTip(f"{r['definition']}\n{r['statut']}")
+            # provisoire : pendant la partie, le résultat peut encore changer (objectif de fin d'exercice, moyenne,
+            # cumul non dépassé) — affiché « en cours », jamais comme définitivement atteint
+            non_eval = r.get("non_evaluable", False)
+            if non_eval:
+                # aucune donnée : ni atteint ni manqué (la raison est affichée dans la colonne Mesuré)
+                icone, couleur = ("◌ non évaluable — ", style.MUTED)
+            elif r["provisoire"]:
+                icone, couleur = ("⏳ en cours — ", style.MUTED)
+            else:
+                icone, couleur = (("✔ ", style.VERT_RADAR) if r["atteint"] else ("✘ ", style.ROUGE_HOSTILE))
+            it = QTableWidgetItem(icone + r["intitule"])
+            it.setForeground(QColor(couleur))
+            it.setToolTip(f"{r['definition']}\nPériode : {r['libelle_periode']}"
+                          + (" — résultat provisoire tant que la partie n'est pas terminée" if r["provisoire"] else "")
+                          + (f"\nNon évaluable : {r['raison_non_evaluable']}" if non_eval else "")
+                          + (f"\n{r['statut']}" if r["statut"] else ""))
             self.table_peda.setItem(i, 0, it)
-            self.table_peda.setItem(i, 1, QTableWidgetItem(f"{r['valeur']:g}{r['unite']}"))
+            mesure = QTableWidgetItem("" if r["valeur"] is None else
+                                      f"{r['valeur']:g}{r['unite']}" + (" (provisoire)" if r["provisoire"] else ""))
+            if r["contexte"]:
+                mesure.setText(r["contexte"])
+            mesure.setToolTip(f"{r['libelle']} — {r['libelle_periode']}")
+            self.table_peda.setItem(i, 1, mesure)
             self.table_peda.setItem(i, 2, QTableWidgetItem(f"{r['comparateur']} {r['seuil']:g}{r['unite']}"))
-            e = QTableWidgetItem(f"{r['ecart']:+g}")
-            e.setForeground(QColor(style.VERT_RADAR if r["atteint"] else style.ROUGE_HOSTILE))
+            e = QTableWidgetItem("—" if r["ecart"] is None else f"{r['ecart']:+g}")
+            e.setForeground(QColor(couleur))
             self.table_peda.setItem(i, 3, e)
+        self.table_peda.resizeColumnToContents(1)
         titre = "Objectifs pédagogiques — analyse des écarts (CdC § 14)"
-        self.carte_peda.titre.setText(f"{titre} · {taux_atteinte(res):.0f} % atteints" if res
-                                      else titre + " · aucun objectif défini")
+        provisoires = sum(r["provisoire"] for r in res)
+        non_evaluables = sum(r.get("non_evaluable", False) for r in res)
+        suffixe = ((" · aucun objectif évaluable" if non_evaluables == len(res) else
+                    f" · {taux_atteinte(res):.0f} % atteints définitivement")
+                   + (" (sur les objectifs évaluables)" if 0 < non_evaluables < len(res) else "")
+                   + (f" · {provisoires} en cours d'évaluation" if provisoires else "")
+                   + (f" · {non_evaluables} non évaluable(s)" if non_evaluables else "")) if res \
+            else " · aucun objectif défini"
+        self.carte_peda.titre.setText(titre + suffixe)

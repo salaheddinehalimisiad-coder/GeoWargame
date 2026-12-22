@@ -73,6 +73,15 @@ class GraphiqueLignes(QWidget):
         self.series = [s if len(s) == 4 else (*s, False) for s in series]
         self.update()
 
+    def etat_insuffisant(self) -> str | None:
+        """Message d'état quand l'historique ne compte qu'un instant : une courbe n'aurait pas de sens (et
+        paraîtrait cassée). Aucune donnée n'est fabriquée pour remplir le graphique."""
+        abscisses = {a for _l, _c, s, _d in self.series for a, _ in s}
+        if len(abscisses) == 1:
+            return ("Historique en cours de constitution — 1 tour disponible.\n"
+                    "La courbe apparaîtra dès le tour suivant.")
+        return None
+
     def paintEvent(self, _e) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
@@ -92,6 +101,11 @@ class GraphiqueLignes(QWidget):
         if not pts:
             p.setPen(QColor(style.DIM))
             p.drawText(zone, Qt.AlignCenter, self.message_vide)
+            return
+        insuffisant = self.etat_insuffisant()
+        if insuffisant:
+            p.setPen(QColor(style.DIM))
+            p.drawText(zone, Qt.AlignCenter | Qt.TextWordWrap, insuffisant)
             return
         xs = [a for a, _ in pts]
         x0, x1 = min(xs), max(max(xs), min(xs) + 1)

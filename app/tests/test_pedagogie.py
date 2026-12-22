@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_partie import nouvelle
+from tests.test_partie import connaitre, nouvelle
 from wargame.moteur.pedagogie import (INDICATEURS, ObjectifPedagogique, analyser_ecarts, charger_objectifs,
                                       taux_atteinte)
 from wargame.moteur.partie import Ordre
@@ -30,7 +30,9 @@ def test_indicateurs_mesures_sur_les_traces():
     p.journaliser_decision(Camp.BLEU, "B1 — Option Alpha", unite="b1", duree_reflexion_s=42.0)
     assert _mesure(p, "decisions_analysees_pct") == 100.0
     assert _mesure(p, "delai_decision_moyen_s") == 42.0
-    p._log(p.journal.evenements[0].type, None, "Délai de décision dépassé", delai_depasse=True)
+    # lot P0 (#25) : un dépassement est attribué au camp en retard ; celui d'un autre camp ne compte pas
+    p._log(p.journal.evenements[0].type, Camp.BLEU, "Délai de décision dépassé", delai_depasse=True)
+    p._log(p.journal.evenements[0].type, Camp.ROUGE, "Délai de décision dépassé", delai_depasse=True)
     assert _mesure(p, "delais_depasses") == 1
     assert _mesure(p, "objectif_tenu") == 0
     p.unites["b1"].hex_id = ids[Axial(3, 0)]
@@ -51,8 +53,15 @@ def test_analyse_des_ecarts():
     assert res["roe"]["atteint"] and res["roe"]["ecart"] == 0
     assert not res["pot"]["atteint"] and res["pot"]["valeur"] == 50.0 and res["pot"]["ecart"] == -20.0
     assert not res["obj"]["atteint"] and res["obj"]["ecart"] == -1.0
-    assert taux_atteinte(list(res.values())) == pytest.approx(33.3)
+    # phase 1 : pendant la partie, aucun résultat n'est définitif (fin d'exercice, cumul non encore dépassé)
+    assert all(r["provisoire"] for r in res.values())
+    assert taux_atteinte(list(res.values())) == 0.0
     assert res["pot"]["definition"].startswith("Potentiel de combat restant")
+    # en fin de partie, les mêmes mesures deviennent définitives : 1 objectif sur 3 atteint
+    p.force_terminee = True
+    res = {r["id"]: r for r in analyser_ecarts(p, objs)}
+    assert not any(r["provisoire"] for r in res.values())
+    assert taux_atteinte(list(res.values())) == pytest.approx(33.3)
 
 
 def test_objectif_invalide():
@@ -79,7 +88,10 @@ def test_rex_contient_l_analyse_des_ecarts(tmp_path):
     p.jouer_tour()
     txt = generer_rapport_rex(p, tmp_path / "rex.html").read_text(encoding="utf-8")
     assert "Analyse des écarts par rapport aux objectifs pédagogiques" in txt
-    assert "Respecter les ROE" in txt and "100 %" in txt
+    assert "Respecter les ROE" in txt and "en cours d'évaluation" in txt      # partie non terminée : provisoire
+    p.force_terminee = True
+    txt = generer_rapport_rex(p, tmp_path / "rex.html").read_text(encoding="utf-8")
+    assert "Objectifs atteints définitivement : <b>100 %</b>" in txt
 
 
 def test_ihm_page_rapports_objectifs():
@@ -110,6 +122,7 @@ def test_alerte_roe2_autorisee_n_est_pas_une_violation():
     p.lad = LigneArretDefinie(axe="q", valeur=3, sens_hostile=+1)
     with pytest.raises(ViolationROE):
         p.donner_ordre(Ordre("b1", "attaque", ids[Axial(5, 0)]))            # alerte : cible non identifiée
+    connaitre(p, Camp.BLEU, "r1")                    # lot P0 : contact établi (la LAD reste non franchie)
     p.donner_ordre(Ordre("b1", "attaque", ids[Axial(5, 0)], autorisation_commandement=True))
     assert _mesure(p, "tentatives_violation_roe") == 0
     with pytest.raises(ViolationROE):                                      # nouvelle alerte, sans autorisation

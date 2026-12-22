@@ -114,6 +114,10 @@ class CarteView(QGraphicsView):
         self._units: list[UnitItem] = []
         self._calque_capteurs: list[QGraphicsPolygonItem] = []
         self._tir_seq = 0
+        self._tirs_en_cours = 0                      # tirs programmés ou en cours d'animation
+        self._taille_sequence = 0                    # tirs de la séquence en cours
+        self._vue_avant_tirs: tuple | None = None    # vue de référence, restaurée à la fin de la séquence
+        self._gros_plan_effectue = False             # la séquence a-t-elle zoomé (tir isolé) ? sinon rien à restaurer
         self._combo_hexes: set[int] = set()
 
     # ------------------------------------------------------------ construction
@@ -413,13 +417,56 @@ class CarteView(QGraphicsView):
         b = self.centre_hex(hex_cible)
         if a is None or b is None:
             return
+        # Séquence de tirs : elle commence au premier tir programmé et se termine quand le dernier tir est
+        # achevé. La vue de référence est mémorisée UNE fois, au début, avant toute animation.
+        if self._tirs_en_cours == 0:
+            self._vue_avant_tirs = self._vue_courante()
+            self._taille_sequence = 0
+            self._tir_seq = 0
+            self._gros_plan_effectue = False
+        self._tirs_en_cours += 1
+        self._taille_sequence += 1
         delai = 40 * self._tir_seq
         self._tir_seq = 0 if self._tir_seq > 50 else self._tir_seq + 1
-        QTimer.singleShot(delai, lambda: self._animer_tir(a, b, type_unite, succes))
+        # contexte `self` : Qt n'appelle pas le rappel si la vue a été détruite entre-temps
+        QTimer.singleShot(delai, self, lambda: self._animer_tir(a, b, type_unite, succes))
+
+    # ------------------------------------------------------------ caméra pendant les tirs
+    def _vue_courante(self) -> tuple:
+        # Centre géométrique EXACT du viewport (w/2, h/2), celui que vise `centerOn` : `QRect.center()` arrondit
+        # vers le bas pour une largeur paire, ce qui décalait la vue d'1 px vers la gauche à chaque restauration.
+        r = self.viewport().rect()
+        return self.transform(), self.mapToScene(r.width() / 2.0, r.height() / 2.0)
+
+    def _restaurer_vue(self, vue: tuple) -> None:
+        transform, centre = vue
+        self.setTransform(transform)
+        self.centerOn(centre)
+
+    def _abandonner_restauration_tirs(self) -> None:
+        """L'utilisateur (ou l'application) recadre pendant une séquence : sa vue prime, aucune restauration."""
+        self._vue_avant_tirs = None
+
+    def _fin_tir(self) -> None:
+        """Un tir de la séquence est achevé ; au dernier, la vue de référence est restaurée une seule fois."""
+        self._tirs_en_cours = max(0, self._tirs_en_cours - 1)
+        if self._tirs_en_cours == 0:
+            vue, self._vue_avant_tirs = self._vue_avant_tirs, None
+            # restauration seulement si un gros plan a réellement déplacé la caméra (rafale : la vue n'a pas bougé)
+            if vue is not None and getattr(self, "_gros_plan_effectue", False):
+                self._restaurer_vue(vue)
+            self._gros_plan_effectue = False
+            self._taille_sequence = 0
+            self._tir_seq = 0
+
+    @property
+    def animations_tir_en_cours(self) -> int:
+        return self._tirs_en_cours
 
     def _animer_tir(self, a: QPointF, b: QPointF, type_unite: str, succes: bool) -> None:
         scene = self.scene()
         if scene is None:
+            self._fin_tir()
             return
         faisceau = QGraphicsPathItem(QPainterPath(a))
         chemin = faisceau.path()
@@ -437,11 +484,14 @@ class CarteView(QGraphicsView):
         faisceau.setZValue(18.0)
         scene.addItem(faisceau)
 
-        ancienne_transform = self.transform()
-        self.fitInView(QRectF(b - QPointF(40, 40), QSizeF(80, 80)), Qt.KeepAspectRatio)
-        self.centerOn(b)
-        QTimer.singleShot(900, lambda: self.setTransform(ancienne_transform))
-        QTimer.singleShot(150, lambda: (scene.removeItem(faisceau) if faisceau.scene() else None))
+        # Caméra : gros plan sur l'impact pour un tir ISOLÉ seulement ; en rafale, la vue ne bouge pas
+        # (les effets restent visibles) — sinon la caméra sauterait d'une cible à l'autre.
+        if self._taille_sequence == 1 and self._vue_avant_tirs is not None:
+            self._gros_plan_effectue = True
+            self.fitInView(QRectF(b - QPointF(40, 40), QSizeF(80, 80)), Qt.KeepAspectRatio)
+            self.centerOn(b)
+        QTimer.singleShot(900, self, self._fin_tir)
+        QTimer.singleShot(150, self, lambda: (scene.removeItem(faisceau) if faisceau.scene() else None))
 
         if succes:
             rayon, l_fumee, h_fumee = self.TAILLES_IMPACT.get(type_unite, (10.0, 36.0, 18.0))
@@ -499,25 +549,53 @@ class CarteView(QGraphicsView):
 
     def fit(self) -> None:
         """Cadre toute la carte ; réactive le recadrage automatique au redimensionnement."""
-        if self.items_by_id:
-            r = self.scene().itemsBoundingRect()
-            m = max(r.width(), r.height()) * 0.03
-            self.fitInView(r.adjusted(-m, -m, m, m), Qt.KeepAspectRatio)
+        self._abandonner_restauration_tirs()
+        self._zone = None
+        self._ajuster()
         self._auto_fit = True
 
+    def _ajuster(self) -> None:
+        """Recadrage automatique : zone d'opérations si elle a été choisie, sinon carte entière."""
+        if not self.items_by_id:
+            return
+        r = getattr(self, "_zone", None)
+        if r is None:
+            r = self.scene().itemsBoundingRect()
+            m = max(r.width(), r.height()) * 0.03
+            r = r.adjusted(-m, -m, m, m)
+        self.fitInView(r, Qt.KeepAspectRatio)
+
+    def cadrer_sur(self, hex_ids, marge: float = 0.35) -> bool:
+        """Cadre la zone des cellules `hex_ids` (zone d'opérations) avec une marge relative. Le cadrage suit les
+        redimensionnements de la fenêtre jusqu'à un zoom manuel ; « Recentrer » (F) revient à la carte entière."""
+        rects = [self.items_by_id[h].sceneBoundingRect() for h in hex_ids if h in self.items_by_id]
+        if not rects:
+            return False
+        r = rects[0]
+        for x in rects[1:]:
+            r = r.united(x)
+        m = max(r.width(), r.height()) * marge
+        # jamais au-delà de la carte : sur une petite carte, la zone se confond avec la carte entière
+        self._zone = r.adjusted(-m, -m, m, m).intersected(self.scene().itemsBoundingRect())
+        self._abandonner_restauration_tirs()
+        self._auto_fit = True
+        self._ajuster()
+        return True
+
     def zoomer(self, f: float) -> None:
+        self._abandonner_restauration_tirs()
         self._auto_fit = False
         self.scale(f, f)
 
     def resizeEvent(self, e) -> None:
         super().resizeEvent(e)
         if getattr(self, "_auto_fit", True):
-            self.fit()
+            self._ajuster()
 
     def showEvent(self, e) -> None:
         super().showEvent(e)
         if getattr(self, "_auto_fit", True):
-            self.fit()
+            self._ajuster()
 
     def drawForeground(self, painter, rect) -> None:
         """Habillage cartographique fixe à l'écran : flèche du nord et barre d'échelle."""

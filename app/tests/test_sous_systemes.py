@@ -4,7 +4,7 @@ from wargame.moteur.partie import Ordre
 from wargame.moteur.unites import Camp, SEUIL_PANNE, Unite
 from wargame.moteur.visibilite import capteur_de
 from wargame.sig.hexgrid import Axial
-from tests.test_partie import nouvelle
+from tests.test_partie import connaitre, nouvelle
 
 
 def test_valeurs_par_defaut_sans_impact():
@@ -75,6 +75,7 @@ def test_tir_cible_degrade_un_sous_systeme():
         p, ids = nouvelle(g)
         p.unites["r1"].type = "tank"                       # cible motorisée
         p.unites["r1"].hex_id = ids[Axial(1, 0)]
+        connaitre(p, Camp.BLEU, "r1")                                  # lot P0 : un tir exige une cible connue
         p.donner_ordre(Ordre("b1", "attaque", ids[Axial(1, 0)], cible_systeme="armement"))
         p.jouer_tour()
         touche += p.unites["r1"].sous_systemes["armement"] < 100

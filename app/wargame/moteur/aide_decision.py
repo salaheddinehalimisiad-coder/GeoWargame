@@ -25,6 +25,13 @@ ALPHA_RAPIDE = 0.0
 ALPHA_SECURISE = 2.5
 # Constante de saturation de l'exposition : une somme de menace de K donne ≈ 63 % d'exposition.
 K_EXPOSITION = 50.0
+# Tolérance d'équivalence entre deux options (points de Score d'Opportunité, échelle 0–100). Justification : le
+# score agrège des grandeurs elles-mêmes arrondies (exposition au dixième d'une estimation heuristique, carburant au
+# dixième de %) et s'affiche à l'unité ; un écart inférieur à 1 point n'est ni lisible ni opérationnellement
+# significatif. Ce n'est PAS un paramètre AHP : poids, critères et scores ne sont pas modifiés.
+TOLERANCE_SCORE = 1.0
+LIBELLES_CRITERES = {"securite": "sécurité (exposition à la menace perçue)", "rapidite": "rapidité (coût en PM)",
+                     "economie": "économie (carburant)"}
 
 # ---------------------------------------------------------------- AHP (Saaty)
 # Critères du choix d'itinéraire, du plus au moins important pour un commandant en zone de contact.
@@ -64,6 +71,8 @@ class OptionDeplacement:
     exposition: float = 0.0     # 0–100
     tours_estimes: int = 0
     score: float = 0.0          # Score d'Opportunité Décisionnelle (0–100)
+    # contribution pondérée de chaque critère au score (points, somme = score) : explique la recommandation
+    contributions: dict[str, float] = field(default_factory=dict)
 
     @property
     def trouve(self) -> bool:
@@ -85,7 +94,8 @@ class OptionDeplacement:
         return {"code": self.code, "libelle": self.libelle, "alpha": self.alpha_risque,
                 "cellules": list(self.cellules), "nb_cellules": self.nb_cellules,
                 "cout_pm": self.cout_pm, "carburant": self.carburant, "exposition": self.exposition,
-                "niveau_risque": self.niveau_risque, "tours_estimes": self.tours_estimes, "score": self.score}
+                "niveau_risque": self.niveau_risque, "tours_estimes": self.tours_estimes, "score": self.score,
+                "contributions": dict(self.contributions)}
 
 
 @dataclass
@@ -95,6 +105,20 @@ class AnalyseDeplacement:
     poids: dict[str, float] = field(default_factory=dict)
     ratio_coherence: float = 0.0
     justification: str = ""
+    # Nature du résultat (la clé `recommandee` reste l'option RETENUE, posée en ordre, pour la compatibilité) :
+    #   "recommandee"  avantage de score significatif (≥ TOLERANCE_SCORE) ;
+    #   "departage"    écart non significatif, mais le critère prioritaire de l'AHP départage dans le même sens ;
+    #   "equivalentes" aucun avantage significatif (itinéraire identique, ou compromis) : option par défaut, pas
+    #                  une recommandation ;
+    #   "unique"       une seule option praticable ; "aucune" : aucun itinéraire.
+    statut: str = "recommandee"
+    ecart_score: float = 0.0
+    critere_decisif: str | None = None
+
+    @property
+    def est_recommandation(self) -> bool:
+        """Vrai si le SIAD recommande réellement l'option retenue (sinon : option par défaut)."""
+        return self.statut in ("recommandee", "departage", "unique")
 
     @property
     def alpha(self) -> OptionDeplacement:
@@ -111,7 +135,8 @@ class AnalyseDeplacement:
     def en_dict(self) -> dict:
         return {"options": {k: o.en_dict() for k, o in self.options.items()}, "recommandee": self.recommandee,
                 "poids_ahp": dict(self.poids), "ratio_coherence": self.ratio_coherence,
-                "justification": self.justification}
+                "justification": self.justification, "statut": self.statut, "ecart_score": self.ecart_score,
+                "critere_decisif": self.critere_decisif, "est_recommandation": self.est_recommandation}
 
 
 def _carburant_itineraire(graphe: Graphe, cellules: list[int], facteur: float) -> float:
@@ -153,7 +178,8 @@ def evaluer_options_deplacement(unite, arrivee_hex: int, graphe: Graphe,
     poids, cr = poids_ahp()
     valides = [o for o in options.values() if o.trouve]
     if not valides:
-        return AnalyseDeplacement(options, None, poids, cr, "Aucun itinéraire praticable pour ce type d'unité.")
+        return AnalyseDeplacement(options, None, poids, cr, "Aucun itinéraire praticable pour ce type d'unité.",
+                                  statut="aucune")
 
     cout_min = min(o.cout_pm for o in valides) or 1e-6
     carb_min = min(o.carburant for o in valides) or 1e-6
@@ -163,21 +189,59 @@ def evaluer_options_deplacement(unite, arrivee_hex: int, graphe: Graphe,
         s_economie = carb_min / o.carburant if o.carburant > 0 else 1.0
         o.score = round(100.0 * (poids["securite"] * s_securite + poids["rapidite"] * s_rapidite
                                  + poids["economie"] * s_economie), 1)
+        o.contributions = {"securite": 100.0 * poids["securite"] * s_securite,
+                           "rapidite": 100.0 * poids["rapidite"] * s_rapidite,
+                           "economie": 100.0 * poids["economie"] * s_economie}
 
     a, b = options["alpha"], options["bravo"]
     if a.trouve and b.trouve and a.cellules == b.cellules:
-        reco = "alpha"
-        just = "Les deux options empruntent le même itinéraire : aucun détour n'améliore la sûreté."
-    else:
-        reco = max(valides, key=lambda o: (o.score, o.code == "bravo")).code
-        r, autre = options[reco], options["bravo" if reco == "alpha" else "alpha"]
-        if autre.trouve:
-            just = (f"{r.libelle.split(' — ')[0]} retenue : score {r.score:.0f} contre {autre.score:.0f} "
-                    f"(exposition {r.exposition:.0f} vs {autre.exposition:.0f}, "
-                    f"{r.cout_pm:.1f} vs {autre.cout_pm:.1f} PM).")
-        else:
-            just = f"{r.libelle.split(' — ')[0]} : seule option praticable."
-    return AnalyseDeplacement(options, reco, poids, cr, just)
+        # option retenue inchangée (Alpha) : c'est une option PAR DÉFAUT, pas une recommandation
+        return AnalyseDeplacement(options, "alpha", poids, cr,
+                                  "Les deux options empruntent le même itinéraire : aucun détour n'améliore la sûreté.",
+                                  statut="equivalentes", ecart_score=0.0)
+    reco = max(valides, key=lambda o: (o.score, o.code == "bravo")).code      # option retenue : règle inchangée
+    r, autre = options[reco], options["bravo" if reco == "alpha" else "alpha"]
+    nom_r = r.libelle.split(" — ")[0]
+    if not autre.trouve:
+        return AnalyseDeplacement(options, reco, poids, cr, f"{nom_r} : seule option praticable.", statut="unique")
+    statut, critere, just = _qualifier(r, autre, poids)
+    return AnalyseDeplacement(options, reco, poids, cr, just, statut=statut,
+                              ecart_score=round(r.score - autre.score, 2), critere_decisif=critere)
+
+
+def _qualifier(r: OptionDeplacement, autre: OptionDeplacement, poids: dict[str, float]) -> tuple:
+    """Qualifie l'option retenue `r` face à `autre` à partir des contributions pondérées (aucun recalcul de score).
+    Renvoie (statut, critère décisif, justification rédigée à partir des valeurs calculées)."""
+    nom_r, nom_a = r.libelle.split(" — ")[0], autre.libelle.split(" — ")[0]
+    ecart = r.score - autre.score                                     # scores non arrondis à l'affichage
+    delta = {c: r.contributions.get(c, 0.0) - autre.contributions.get(c, 0.0) for c in CRITERES}
+    pour = [c for c in sorted(CRITERES, key=lambda c: -delta[c]) if delta[c] > 0.05]
+    contre = [c for c in sorted(CRITERES, key=lambda c: delta[c]) if delta[c] < -0.05]
+    valeurs = (f"exposition {r.exposition:.0f} vs {autre.exposition:.0f} / 100, {r.cout_pm:.1f} vs "
+               f"{autre.cout_pm:.1f} PM, carburant {r.carburant:.1f} vs {autre.carburant:.1f} %")
+    if ecart >= TOLERANCE_SCORE:
+        motif = f"avantage décisif : {LIBELLES_CRITERES[pour[0]]} (+{delta[pour[0]]:.1f} pt)" if pour else ""
+        compromis = (f" ; compromis accepté : {LIBELLES_CRITERES[contre[0]]} ({delta[contre[0]]:.1f} pt)"
+                     if contre else "")
+        return ("recommandee", pour[0] if pour else None,
+                f"{nom_r} recommandée : score {r.score:.1f} contre {autre.score:.1f} (écart {ecart:.1f} pt) — "
+                f"{motif}{compromis}. Valeurs : {valeurs}.")
+    # écart non significatif : départage par le critère prioritaire de l'AHP sur lequel les options diffèrent
+    prioritaires = sorted((c for c in CRITERES if abs(delta[c]) > 0.05), key=lambda c: -poids.get(c, 0.0))
+    if prioritaires and delta[prioritaires[0]] > 0:
+        c = prioritaires[0]
+        return ("departage", c,
+                f"Écart de score non significatif ({ecart:.1f} pt < {TOLERANCE_SCORE:.0f} pt) : {nom_r} départagée par "
+                f"le critère prioritaire de l'AHP, {LIBELLES_CRITERES[c]} (+{delta[c]:.1f} pt). Valeurs : {valeurs}.")
+    if prioritaires:
+        c = prioritaires[0]
+        return ("equivalentes", None,
+                f"Options équivalentes — aucun avantage opérationnel significatif identifié (écart {ecart:.1f} pt "
+                f"< {TOLERANCE_SCORE:.0f} pt) : {nom_a} est meilleure en {LIBELLES_CRITERES[c]}, {nom_r} compense "
+                f"sur les autres critères. {nom_r} est posée par défaut. Valeurs : {valeurs}.")
+    return ("equivalentes", None,
+            f"Options équivalentes — aucun avantage opérationnel significatif identifié : indicateurs identiques. "
+            f"{nom_r} est posée par défaut. Valeurs : {valeurs}.")
 
 
 # ---------------------------------------------------------------- combat (What-If)

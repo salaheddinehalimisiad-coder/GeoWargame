@@ -7,7 +7,7 @@ Arbitre (`vue_camp` = None) accède à la vérité terrain.
 from __future__ import annotations
 
 from wargame.moteur import combat
-from wargame.moteur.journal import TypeEvt
+from wargame.moteur.journal import TypeEvt, texte_pour, visible_par
 
 # Catégories d'armes (terminologie ANP) — ordre d'affichage
 CATEGORIES: list[tuple[str, str, tuple[str, ...]]] = [
@@ -149,16 +149,17 @@ def alertes(partie, vue_camp: str | None = None, n: int = 6) -> list[dict]:
     """Dernières alertes significatives visibles par la vue (détections, tirs, pertes, ROE, objectifs)."""
     out = []
     for e in reversed(partie.journal.evenements):
-        if vue_camp is not None and e.camp not in (None, vue_camp):
+        if not visible_par(e, vue_camp):
             continue
         if e.type in (TypeEvt.ORDRE, TypeEvt.MOUVEMENT):
             continue
         if e.type == TypeEvt.SYSTEME and not any(k in e.message for k in ("ROE", "Objectif", "Arbitre", "Décision",
                                                                          "Posture", "Ravitaillement")):
             continue
-        titre, _, detail = e.message.partition(" : ")
+        message = texte_pour(e, vue_camp, partie.tour_max)
+        titre, _, detail = message.partition(" : ")
         out.append({"heure": heure_tour(partie, e.tour), "tour": e.tour, "niveau": _niveau(e),
-                    "titre": titre if detail else e.message, "detail": detail, "type": e.type.value})
+                    "titre": titre if detail else message, "detail": detail, "type": e.type.value})
         if len(out) >= n:
             break
     return out
